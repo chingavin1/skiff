@@ -17,6 +17,7 @@ use suppaftp::types::{FileType, FtpError};
 use tokio::io::AsyncSeekExt;
 use tokio::sync::Mutex;
 
+use crate::count_io::{CountingReader, CountingWriter};
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
 
 /// How to reach and log in to an FTP server (plain FTP; FTPS lands later).
@@ -174,7 +175,13 @@ impl Proto for FtpProto {
         Ok(())
     }
 
-    async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64> {
+    async fn download_progress(
+        &self,
+        remote: &Path,
+        dest: &Path,
+        opts: &TransferOpts,
+        on_bytes: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64> {
         let mut ftp = self.ftp.lock().await;
         ftp.transfer_type(FileType::Binary).await.map_err(ftp_err)?;
 
@@ -204,7 +211,8 @@ impl Proto for FtpProto {
             .retr_as_stream(&path_str(remote))
             .await
             .map_err(ftp_err)?;
-        let n = tokio::io::copy(&mut stream, &mut out)
+        let mut counting = CountingWriter::new(&mut out, on_bytes);
+        let n = tokio::io::copy(&mut stream, &mut counting)
             .await
             .map_err(|e| ProtoError::Protocol(format!("ftp download: {e}")))?;
         stream.finish().await.map_err(ftp_err)?;
@@ -213,7 +221,13 @@ impl Proto for FtpProto {
         Ok(n)
     }
 
-    async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64> {
+    async fn upload_progress(
+        &self,
+        src: &Path,
+        remote: &Path,
+        opts: &TransferOpts,
+        on_bytes: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64> {
         let mut ftp = self.ftp.lock().await;
         ftp.transfer_type(FileType::Binary).await.map_err(ftp_err)?;
 
@@ -236,8 +250,9 @@ impl Proto for FtpProto {
                 .await
                 .map_err(ftp_err)?;
         }
+        let mut counting = CountingReader::new(input, on_bytes);
         let n = ftp
-            .put_file(&path_str(remote), &mut input)
+            .put_file(&path_str(remote), &mut counting)
             .await
             .map_err(ftp_err)?;
         let _ = ftp.resume_transfer(0).await;

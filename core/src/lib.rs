@@ -4,6 +4,7 @@
 //! and [`proto::Capabilities`]. Protocol quirks live in adapters, nowhere else.
 
 pub mod adapters;
+pub mod count_io;
 pub mod proto;
 pub mod session;
 pub mod transfer;

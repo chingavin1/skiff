@@ -43,11 +43,23 @@ impl Proto for WebdavProto {
         Err(unimpl("rename"))
     }
 
-    async fn download(&self, _: &Path, _: &Path, _: &TransferOpts) -> Result<u64> {
+    async fn download_progress(
+        &self,
+        _: &Path,
+        _: &Path,
+        _: &TransferOpts,
+        _: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64> {
         Err(unimpl("download"))
     }
 
-    async fn upload(&self, _: &Path, _: &Path, _: &TransferOpts) -> Result<u64> {
+    async fn upload_progress(
+        &self,
+        _: &Path,
+        _: &Path,
+        _: &TransferOpts,
+        _: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64> {
         Err(unimpl("upload"))
     }
 }

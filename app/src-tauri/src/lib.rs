@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Emitter, State};
 
 use skiff_core::adapters::ftp::{FtpConfig, FtpProto};
 use skiff_core::adapters::sftp::{SftpConfig, SftpProto};
@@ -251,17 +251,41 @@ async fn rename_remote(
 
 #[tauri::command]
 async fn download(
+    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     id: String,
     remote: String,
     local: String,
 ) -> Result<u64, String> {
     let proto = proto_of(&state, &id).await?;
+    let total = proto
+        .stat(Path::new(&remote))
+        .await
+        .map(|e| e.size)
+        .unwrap_or(0);
+    let name = Path::new(&remote)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| remote.clone());
+    let transferred = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let acc = transferred.clone();
+    let emitter = app.clone();
+    let label = name.clone();
     proto
-        .download(
+        .download_progress(
             Path::new(&remote),
             Path::new(&local),
             &TransferOpts::default(),
+            &mut move |n: u64| {
+                let bytes = acc.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
+                // Throttle: emit at most once per 256 KiB crossed.
+                if bytes % (256 * 1024) < n || bytes == total {
+                    let _ = emitter.emit(
+                        "transfer-progress",
+                        serde_json::json!({ "name": label, "dir": "down", "bytes": bytes, "total": total }),
+                    );
+                }
+            },
         )
         .await
         .map_err(|e| e.to_string())
@@ -269,17 +293,36 @@ async fn download(
 
 #[tauri::command]
 async fn upload(
+    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     id: String,
     local: String,
     remote: String,
 ) -> Result<u64, String> {
     let proto = proto_of(&state, &id).await?;
+    let total = std::fs::metadata(&local).map(|m| m.len()).unwrap_or(0);
+    let name = Path::new(&local)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| local.clone());
+    let transferred = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let acc = transferred.clone();
+    let emitter = app.clone();
+    let label = name.clone();
     proto
-        .upload(
+        .upload_progress(
             Path::new(&local),
             Path::new(&remote),
             &TransferOpts::default(),
+            &mut move |n: u64| {
+                let bytes = acc.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
+                if bytes % (256 * 1024) < n || bytes == total {
+                    let _ = emitter.emit(
+                        "transfer-progress",
+                        serde_json::json!({ "name": label, "dir": "up", "bytes": bytes, "total": total }),
+                    );
+                }
+            },
         )
         .await
         .map_err(|e| e.to_string())

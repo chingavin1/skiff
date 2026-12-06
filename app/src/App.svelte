@@ -1,5 +1,6 @@
 <script>
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import Pane from './lib/Pane.svelte';
   import DirTree from './lib/DirTree.svelte';
 
@@ -161,7 +162,7 @@
     if (!e) { status = 'Select a file first.'; return; }
     if (e.isDir) { status = 'Folders cannot be transferred (yet).'; return; }
     const key = Date.now() + Math.random();
-    const t = { key, name: e.name, dir, status: 'running', error: '' };
+    const t = { key, name: e.name, dir, status: 'running', error: '', pct: 0, bytes: 0, total: 0 };
     transfers = [...transfers, t];
     queueOpen = true;
     status = dir === 'up' ? `Uploading ${e.name}…` : `Downloading ${e.name}…`;
@@ -231,6 +232,22 @@
       status = `Renamed to ${name}`;
     } catch (err) { status = String(err); }
   }
+  $effect(() => {
+    // Live transfer progress from the backend (throttled ~256 KiB ticks).
+    const p = listen('transfer-progress', (ev) => {
+      const { name, dir, bytes, total } = ev.payload;
+      const t = transfers.find((t) => t.name === name && t.dir === dir && t.status === 'running');
+      if (t) {
+        t.pct = total > 0 ? Math.min(100, Math.round((bytes / total) * 100)) : 0;
+        t.bytes = bytes;
+        t.total = total;
+        transfers = [...transfers];
+      }
+    });
+    return () => {
+      p.then((fn) => fn());
+    };
+  });
 </script>
 
 <div class="window">
@@ -329,7 +346,10 @@
             <div class="qrow">
               <span>{t.name}</span>
               <span class="qdir">{t.dir === 'up' ? '↑ upload' : '↓ download'}</span>
-              <span class="qstate" class:err={t.status === 'error'}>{t.status === 'error' ? t.error : t.status}</span>
+              <span class="bar"><i style:width={t.pct + '%'}></i></span>
+              <span class="qstate" class:err={t.status === 'error'}>
+                {t.status === 'error' ? t.error : t.status === 'done' ? 'done' : `${t.pct}%`}
+              </span>
             </div>
           {/each}
           {#if !transfers.length}

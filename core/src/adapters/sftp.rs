@@ -21,6 +21,7 @@ use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
+use crate::count_io::{CountingReader, CountingWriter};
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
 
 /// How to reach and authenticate to an SFTP server.
@@ -239,7 +240,13 @@ impl Proto for SftpProto {
         Ok(())
     }
 
-    async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64> {
+    async fn download_progress(
+        &self,
+        remote: &Path,
+        dest: &Path,
+        opts: &TransferOpts,
+        on_bytes: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64> {
         let session = self.session.lock().await;
         let mut src = session
             .open_with_flags(path_str(remote), OpenFlags::READ)
@@ -270,12 +277,19 @@ impl Proto for SftpProto {
                 }
             }
         }
-        let n = tokio::io::copy(&mut src, &mut out).await?;
+        let mut counting = CountingWriter::new(&mut out, on_bytes);
+        let n = tokio::io::copy(&mut src, &mut counting).await?;
         out.flush().await?;
         Ok(n)
     }
 
-    async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64> {
+    async fn upload_progress(
+        &self,
+        src: &Path,
+        remote: &Path,
+        opts: &TransferOpts,
+        on_bytes: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64> {
         let session = self.session.lock().await;
         let mut input = tokio::fs::File::open(src).await?;
         let local_size = input.metadata().await.map(|m| m.len()).unwrap_or(0);
@@ -308,7 +322,8 @@ impl Proto for SftpProto {
                 .map_err(|e| proto_err("remote seek", e))?;
             input.seek(SeekFrom::Start(offset)).await?;
         }
-        let n = tokio::io::copy(&mut input, &mut out).await?;
+        let mut counting = CountingReader::new(&mut input, on_bytes);
+        let n = tokio::io::copy(&mut counting, &mut out).await?;
         out.flush().await?;
         out.shutdown().await.map_err(|e| proto_err("shutdown", e))?;
         Ok(n)

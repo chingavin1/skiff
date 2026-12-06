@@ -100,9 +100,33 @@ pub trait Proto: Send + Sync {
 
     async fn rename(&self, from: &Path, to: &Path) -> Result<()>;
 
-    /// Download `remote` into local `dest`. Returns bytes transferred.
-    async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64>;
+    /// Download `remote` into local `dest`, reporting progress through
+    /// `on_bytes` (cumulative bytes transferred this call). Returns bytes.
+    async fn download_progress(
+        &self,
+        remote: &Path,
+        dest: &Path,
+        opts: &TransferOpts,
+        on_bytes: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64>;
 
-    /// Upload local `src` to `remote`. Returns bytes transferred.
-    async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64>;
+    /// Upload local `src` to `remote`, reporting progress through `on_bytes`.
+    async fn upload_progress(
+        &self,
+        src: &Path,
+        remote: &Path,
+        opts: &TransferOpts,
+        on_bytes: &mut (dyn FnMut(u64) + Send),
+    ) -> Result<u64>;
+
+    /// Download without progress reporting.
+    async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64> {
+        self.download_progress(remote, dest, opts, &mut |_| {})
+            .await
+    }
+
+    /// Upload without progress reporting.
+    async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64> {
+        self.upload_progress(src, remote, opts, &mut |_| {}).await
+    }
 }
