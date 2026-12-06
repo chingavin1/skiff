@@ -1,0 +1,12 @@
+/work/target-c/debug/deps/tauri_macros-02fd400d7eacef8a.d: /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/lib.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/mod.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/handler.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/wrapper.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/menu.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/mobile.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/runtime.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/context.rs
+
+/work/target-c/debug/deps/libtauri_macros-02fd400d7eacef8a.so: /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/lib.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/mod.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/handler.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/wrapper.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/menu.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/mobile.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/runtime.rs /work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/context.rs
+
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/lib.rs:
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/mod.rs:
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/handler.rs:
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/command/wrapper.rs:
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/menu.rs:
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/mobile.rs:
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/runtime.rs:
+/work/.cargo-c/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-macros-2.8.0/src/context.rs:

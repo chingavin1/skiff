@@ -4277,6 +4277,7 @@ dependencies = [
  "skiff-core",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]

@@ -189,16 +189,23 @@ fn walk_local(root: String, max_items: Option<u32>) -> Result<Vec<WalkItem>, Str
         let mut entries: Vec<_> = rd.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
-            let Ok(md) = e.symlink_metadata() else {
+            // file_type() comes from the directory entry and does NOT follow
+            // symlinks — symlinked dirs are skipped for loop safety.
+            let Ok(ft) = e.file_type() else {
                 continue;
             };
-            let is_dir = md.is_dir();
-            let is_link = md.file_type().is_symlink();
+            let is_link = ft.is_symlink();
+            let is_dir = ft.is_dir();
+            let size = if is_link {
+                0
+            } else {
+                e.metadata().map(|m| m.len()).unwrap_or(0)
+            };
             out.push(WalkItem {
                 path: e.path().to_string_lossy().into_owned(),
                 name: e.file_name().to_string_lossy().into_owned(),
                 is_dir,
-                size: if is_link { 0 } else { md.len() },
+                size,
             });
             if is_dir && !is_link {
                 queue.push((e.path(), depth + 1));
@@ -475,7 +482,7 @@ async fn connect_with(
                 key_path: config.key_path.as_deref().map(PathBuf::from),
                 key_passphrase: None,
                 host_key: HostKeyMode::Check {
-                    expected,
+                    expected: expected.clone(),
                     captured: captured.clone(),
                 },
             };

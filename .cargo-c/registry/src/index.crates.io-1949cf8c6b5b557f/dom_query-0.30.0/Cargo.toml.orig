@@ -1,0 +1,90 @@
+[workspace.package]
+version = "0.30.0"
+license = "MIT"
+edition = "2024"
+rust-version = "1.85"
+repository = "https://github.com/niklak/dom_query"
+authors = ["niklak <morgenpurple@gmail.com>"]
+
+[package]
+name = "dom_query"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "HTML querying and manipulation with CSS selectors"
+documentation = "https://docs.rs/dom_query/latest"
+keywords = ["html", "css", "selectors", "scraping", "parser"]
+categories = ["web-programming", "text-processing"]
+authors = ["niklak <morgenpurple@gmail.com>","importcjj <importcjj@gmail.com>"]
+readme = "README.md"
+exclude = [".*", "test-pages", "deny.toml", "AGENTS.md"]
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+html5ever = "0.40.1"
+selectors = "0.41.0"
+cssparser = "0.38.0"
+tendril = "0.5.0"
+foldhash = "0.2.0"
+memchr = {version = "2.8.3", optional = true}
+hashbrown = {version = "0.17.1", default-features = false, features = ["allocator-api2", "inline-more", "default-hasher"], optional = true}
+precomputed-hash = "0.1.1"
+bit-set = {version = "0.11.1", default-features = false}
+nom = {version = "8.0.0", optional = true}
+
+[dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+alloc_cat = "=1.0.0"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+ureq = { version = "3.5.1", default-features = false, features = ["native-tls", "gzip"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+
+[features]
+default = ["markdown"]
+hashbrown = ["dep:hashbrown"]
+atomic = []
+markdown = ["dep:memchr"]
+mini_selector = ["dep:nom"]
+checked-node-mutations = []
+
+
+[[example]]
+name = "send_document"
+required-features = ["atomic"]
+
+[[example]]
+name = "markdown"
+required-features = ["markdown"]
+
+[[test]]
+name = "md-roundtrip"
+test = false
+
+
+[workspace]
+members = [
+    "dom-query-bench",
+]
+
+
+[profile.bench]
+codegen-units = 1
+lto = "fat"
+incremental = false
+opt-level = 3
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+redundant_closure_for_method_calls = "allow"
+similar_names = "allow"
+needless_pass_by_value = "allow"
+trivially_copy_pass_by_ref = "allow"
+range_plus_one = "allow"
+should_panic_without_expect = "allow"

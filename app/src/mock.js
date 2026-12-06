@@ -1,0 +1,144 @@
+// Mock Tauri bridge for browser-only rendering (?mock=1).
+//
+// Uses the official @tauri-apps/api/mocks mockIPC so invoke + the event
+// system behave exactly like the real bridge. Canned data makes the real UI
+// render in a plain browser — used exclusively for README / GitHub-page
+// screenshots. Never active in the shipped app (the query parameter must be
+// present explicitly).
+
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { emit } from '@tauri-apps/api/event';
+
+const NOW = Date.now();
+const DAY = 86400000;
+
+function e(name, path, isDir, size, ageDays) {
+  return {
+    name,
+    path,
+    isDir,
+    size,
+    modifiedMs: NOW - Math.round(ageDays * DAY),
+    mode: 0,
+    isSymlink: false,
+  };
+}
+
+const HOME = '/home/demo';
+
+const LOCAL_DIRS = {
+  [HOME]: [
+    e('Documents', `${HOME}/Documents`, true, 0, 2),
+    e('Downloads', `${HOME}/Downloads`, true, 0, 1),
+    e('Pictures', `${HOME}/Pictures`, true, 0, 5),
+    e('Projects', `${HOME}/Projects`, true, 0, 0.2),
+    e('readme.md', `${HOME}/readme.md`, false, 4321, 6),
+    e('notes.txt', `${HOME}/notes.txt`, false, 1123, 12),
+    e('backup.zip', `${HOME}/backup.zip`, false, 152 * 1024 * 1024, 20),
+  ],
+  [`${HOME}/Documents`]: [
+    e('invoice-2026.pdf', `${HOME}/Documents/invoice-2026.pdf`, false, 88 * 1024, 3),
+    e('tax-2025.pdf', `${HOME}/Documents/tax-2025.pdf`, false, 142 * 1024, 40),
+    e('resume.md', `${HOME}/Documents/resume.md`, false, 6210, 9),
+  ],
+  [`${HOME}/Downloads`]: [
+    e('ubuntu-24.04.iso', `${HOME}/Downloads/ubuntu-24.04.iso`, false, Math.round(5.7 * 1024 * 1024 * 1024), 1),
+    e('skiff-0.1.0.dmg', `${HOME}/Downloads/skiff-0.1.0.dmg`, false, Math.round(9.4 * 1024 * 1024), 0.1),
+  ],
+  [`${HOME}/Projects`]: [
+    e('skiff', `${HOME}/Projects/skiff`, true, 0, 0.05),
+    e('dotfiles', `${HOME}/Projects/dotfiles`, true, 0, 30),
+  ],
+};
+
+const REMOTE = {
+  '.': [
+    e('www', 'www', true, 0, 1),
+    e('backup', 'backup', true, 0, 0.3),
+    e('shared', 'shared', true, 0, 4),
+    e('music', 'music', true, 0, 15),
+    e('docker-compose.yml', 'docker-compose.yml', false, 2153, 2),
+    e('install.sh', 'install.sh', false, 8412, 8),
+    e('.env', '.env', false, 312, 8),
+  ],
+  'www': [
+    e('assets', 'www/assets', true, 0, 1),
+    e('index.html', 'www/index.html', false, 14 * 1024, 1),
+    e('style.css', 'www/style.css', false, 61 * 1024, 1),
+  ],
+  backup: [
+    e('nas-2026-11-30.tar.gz', 'backup/nas-2026-11-30.tar.gz', false, Math.round(2.3 * 1024 * 1024 * 1024), 6),
+    e('nas-2026-12-05.tar.gz', 'backup/nas-2026-12-05.tar.gz', false, Math.round(2.4 * 1024 * 1024 * 1024), 0.4),
+  ],
+};
+
+const SESSION = {
+  id: 'my-nas',
+  protocol: 'sftp',
+  host: '192.168.1.50',
+  port: 22,
+  user: 'demo',
+  keyPath: null,
+  startDir: null,
+  localDir: null,
+};
+
+/// Simulated transfer: ramps progress events over ~7s, then resolves.
+function fakeTransfer(args, total, dir) {
+  const started = Date.now();
+  const durationMs = 7000;
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      const frac = Math.min(1, (Date.now() - started) / durationMs);
+      const bytes = Math.min(total, Math.round(total * frac * (0.92 + Math.random() * 0.08)));
+      emit('transfer-progress', {
+        name: dir === 'down' ? args.remote : args.local,
+        dir,
+        bytes,
+        total,
+      }).catch(() => {});
+      if (frac >= 1) {
+        clearInterval(timer);
+        resolve(total);
+      }
+    }, 300);
+  });
+}
+
+export function installMock() {
+  mockIPC(
+    (cmd, args) => {
+      switch (cmd) {
+        case 'home_dir':
+          return HOME;
+        case 'list_sessions':
+          return [SESSION];
+        case 'list_local':
+          return new Promise((r) => setTimeout(() => r(LOCAL_DIRS[args.path] || []), 80));
+        case 'list_remote': {
+          const key = (args.path || '.').replace(/^\/+|\/+$/g, '') || '.';
+          return new Promise((r) => setTimeout(() => r(REMOTE[key] || []), 80));
+        }
+        case 'walk_local':
+        case 'walk_remote':
+          return [];
+        case 'local_exists':
+          return false;
+        case 'stat_remote':
+          return null;
+        case 'temp_dir':
+          return '/tmp/skiff-mock';
+        case 'save_log':
+          return `${HOME}/.config/skiff/transfer-log.txt`;
+        case 'download':
+          return fakeTransfer(args, 48 * 1024 * 1024, 'down');
+        case 'upload':
+          return fakeTransfer(args, 12 * 1024 * 1024, 'up');
+        default:
+          // Mutations (connect, mkdir, rename, remove, cancel, …): succeed.
+          return new Promise((r) => setTimeout(() => r({}), 50));
+      }
+    },
+    { shouldMockEvents: true }
+  );
+}
