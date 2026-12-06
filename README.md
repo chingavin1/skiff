@@ -17,7 +17,7 @@ queue you can actually read, and a UI that feels at home on a Mac.
 > drag & drop, multi-select, clipboard, saved sessions with OS-keychain
 > passwords, and host-key fingerprint prompting. macOS release candidates
 > are built automatically (see [Building](#building--releases)).
-> Next up: WebDAV + SMB2/3 adapters, tabs, and remote search —
+> Next up: remote search, directory compare, and transfer maturity —
 > see [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md).
 
 ## Transfers you can control
@@ -30,6 +30,17 @@ queue you can actually read, and a UI that feels at home on a Mac.
 - **Conflict dialog** (skip / overwrite / rename) before anything is replaced
 - **Drag & drop** between panes, plus clipboard copy/move/paste (F5/F6/Ctrl+V)
 - Resumable downloads where the protocol supports it (FTP REST, SFTP)
+
+## Multiple sessions, one window
+
+![Tabs with independent panes](docs/screenshots/tabs.png)
+
+- **Tabs** — each tab is its own pane pair with independent navigation
+  history and path drafts, bound to its own server session
+- Connect from the sidebar or the dialog; **Ctrl+T** new connection,
+  **Ctrl+W** close tab
+- The transfer queue is global, so in-flight transfers keep running
+  (and stay resumable) while you switch tabs
 
 ## Connect once, reuse forever
 
