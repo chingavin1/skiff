@@ -1,0 +1,24 @@
+[package]
+name = "skiff"
+version = "0.1.0"
+description = "Skiff — dual-pane file transfer client (FTP/SFTP/WebDAV/SMB)"
+edition = "2021"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+skiff-core = { path = "../../core" }
+
+[lib]
+name = "skiff_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[profile.release]
+panic = "abort"
+strip = true
+lto = true

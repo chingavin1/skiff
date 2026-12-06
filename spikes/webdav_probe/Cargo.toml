@@ -1,0 +1,11 @@
+[package]
+name = "webdav_probe"
+version = "0.1.0"
+description = "M0: WebDAV semantics probe (PROPFIND/PUT/Range GET/Range PUT)"
+edition.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+reqwest = { version = "0.13.5", default-features = false }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }

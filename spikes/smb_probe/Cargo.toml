@@ -1,0 +1,18 @@
+[package]
+name = "smb_probe"
+version = "0.1.0"
+description = "M0: pure-Rust SMB2/3 client against a real samba share"
+edition = "2021"
+publish = false
+
+# Standalone package: smb 0.12 pins sspi -> pkcs1 0.8.0-rc.4, which conflicts
+# with russh's pkcs1 ^0.8 in the main workspace lockfile. See root Cargo.toml.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+futures-util = "0.3.34"
+smb = "0.12"
+smb-fscc = "0.12.3"
+smb-msg = "0.12.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "io-util"] }

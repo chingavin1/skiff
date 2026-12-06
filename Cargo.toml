@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "core",
+    "spikes/sftp_probe",
+    "spikes/webdav_probe",
+]
+# smb_probe is standalone: smb 0.12 pins sspi -> pkcs1 0.8.0-rc.4 which
+# conflicts with russh's pkcs1 ^0.8 in a shared lockfile. Spikes are
+# throwaway, so a private lockfile is the honest fix.
+exclude = ["app", "spikes/smb_probe"]
+default-members = ["core"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"

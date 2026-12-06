@@ -1,0 +1,13 @@
+[package]
+name = "sftp_probe"
+version = "0.1.0"
+description = "M0: russh + russh-sftp end-to-end SFTP ops against a loopback server"
+edition.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+rand = "0.10.4"
+russh = "0.66.1"
+russh-sftp = "4.0.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }

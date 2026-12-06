@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skiff — UI direction mock</title>
+<style>
+  :root {
+    --accent: #0a84ff;
+    --bg: #ffffff;
+    --sidebar-bg: rgba(242, 242, 247, 0.85);
+    --toolbar-bg: rgba(255, 255, 255, 0.72);
+    --text: #1d1d1f;
+    --text-2: #6e6e73;
+    --hairline: rgba(0, 0, 0, 0.1);
+    --row-hover: rgba(0, 0, 0, 0.045);
+    --sel: rgba(10, 132, 255, 0.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e1e;
+      --sidebar-bg: rgba(41, 41, 44, 0.85);
+      --toolbar-bg: rgba(30, 30, 30, 0.72);
+      --text: #f5f5f7;
+      --text-2: #98989d;
+      --hairline: rgba(255, 255, 255, 0.12);
+      --row-hover: rgba(255, 255, 255, 0.06);
+      --sel: rgba(10, 132, 255, 0.28);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    color: var(--text);
+    background: transparent;
+    padding: 20px;
+  }
+  .window {
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35), 0 0 0 0.5px var(--hairline);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    height: 660px;
+  }
+  /* ---- title bar ---- */
+  .titlebar {
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: var(--toolbar-bg);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border-bottom: 0.5px solid var(--hairline);
+  }
+  .lights { display: flex; gap: 8px; }
+  .light { width: 12px; height: 12px; border-radius: 50%; }
+  .light.c { background: #ff5f57; }
+  .light.m { background: #febc2e; }
+  .light.z { background: #28c840; }
+  .title { flex: 1; text-align: center; font-weight: 600; font-size: 12.5px; color: var(--text-2); }
+  /* ---- body ---- */
+  .body { flex: 1; display: flex; min-height: 0; }
+  .sidebar {
+    width: 218px;
+    flex: none;
+    background: var(--sidebar-bg);
+    backdrop-filter: blur(32px);
+    -webkit-backdrop-filter: blur(32px);
+    border-right: 0.5px solid var(--hairline);
+    padding: 10px 8px;
+    overflow-y: auto;
+  }
+  .side-h {
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--text-2); padding: 10px 8px 4px;
+  }
+  .side-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 5px 8px; border-radius: 6px; cursor: default;
+  }
+  .side-item:hover { background: var(--row-hover); }
+  .side-item.active { background: var(--sel); }
+  .side-item .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .side-item .kind { margin-left: auto; font-size: 10.5px; color: var(--text-2); }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  /* ---- toolbar ---- */
+  .toolbar {
+    height: 42px; flex: none;
+    display: flex; align-items: center; gap: 4px;
+    padding: 0 10px;
+    background: var(--toolbar-bg);
+    border-bottom: 0.5px solid var(--hairline);
+  }
+  .tbtn {
+    border: none; background: transparent; color: var(--text-2);
+    font-size: 14px; padding: 4px 9px; border-radius: 6px; cursor: default;
+    font-family: inherit;
+  }
+  .tbtn:hover { background: var(--row-hover); }
+  .crumbs { flex: 1; text-align: center; font-size: 12.5px; color: var(--text-2); }
+  .crumbs b { color: var(--text); font-weight: 600; }
+  /* ---- panes ---- */
+  .panes { flex: 1; display: flex; min-height: 0; }
+  .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .splitter { width: 6px; flex: none; cursor: col-resize; }
+  .splitter:hover { background: var(--sel); }
+  .pane-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 9px 12px 7px; font-size: 12px; color: var(--text-2);
+  }
+  .pane-head b { color: var(--text); font-size: 12.5px; }
+  .cols, .row {
+    display: grid; grid-template-columns: 1fr 84px 104px; gap: 10px;
+    padding: 4px 12px; align-items: center;
+  }
+  .cols {
+    font-size: 10.5px; color: var(--text-2); font-weight: 600;
+    border-bottom: 0.5px solid var(--hairline); text-transform: uppercase; letter-spacing: 0.03em;
+  }
+  .cols span:not(:first-child), .row .s, .row .d { text-align: right; }
+  .rows { flex: 1; overflow-y: auto; }
+  .row { cursor: default; }
+  .row:hover { background: var(--row-hover); }
+  .row.sel { background: var(--sel); }
+  .row .n {
+    display: flex; align-items: center; gap: 8px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .row .s, .row .d { color: var(--text-2); font-size: 12px; }
+  /* ---- queue drawer ---- */
+  .queue { border-top: 0.5px solid var(--hairline); background: var(--toolbar-bg); flex: none; }
+  .queue-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; font-size: 12px; font-weight: 600; color: var(--text-2);
+  }
+  .count {
+    font-size: 10px; font-weight: 700; color: var(--accent);
+    background: var(--sel); border-radius: 8px; padding: 1px 7px;
+  }
+  .qrow {
+    display: grid; grid-template-columns: 1.2fr 1.2fr 140px 84px; gap: 12px;
+    padding: 4px 12px 6px; align-items: center; font-size: 12px;
+  }
+  .qdir, .qspeed { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qspeed { text-align: right; }
+  .bar { height: 5px; border-radius: 3px; background: var(--row-hover); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  /* ---- status bar ---- */
+  .status {
+    flex: none; display: flex; gap: 16px; align-items: center;
+    padding: 6px 12px; font-size: 11.5px; color: var(--text-2);
+    border-top: 0.5px solid var(--hairline);
+  }
+  .status .spacer { flex: 1; }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 9px;
+    background: var(--sel); color: var(--accent);
+  }
+</style>
+</head>
+<body>
+<div class="window">
+
+  <div class="titlebar">
+    <span class="lights"><i class="light c"></i><i class="light m"></i><i class="light z"></i></span>
+    <span class="title">Skiff — nas.home</span>
+    <button class="tbtn" title="Transfers">⇅</button>
+  </div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="side-h">Servers</div>
+      <div class="side-item active"><span class="dot" style="background:#28c840"></span>nas.home<span class="kind">SFTP</span></div>
+      <div class="side-item"><span class="dot" style="background:#0a84ff"></span>office-nas<span class="kind">SMB</span></div>
+      <div class="side-item"><span class="dot" style="background:#febc2e"></span>cloud<span class="kind">WebDAV</span></div>
+      <div class="side-item"><span class="dot" style="background:#98989d"></span>backup.lan<span class="kind">FTPS</span></div>
+      <div class="side-h">Local</div>
+      <div class="side-item">~/Downloads</div>
+      <div class="side-item">~/Projects</div>
+    </aside>
+
+    <main class="main">
+      <div class="toolbar">
+        <button class="tbtn" title="Back">‹</button>
+        <button class="tbtn" title="Forward">›</button>
+        <button class="tbtn" title="Up">↑</button>
+        <span class="crumbs">Macintosh HD ▸ <b>nas.home</b> ▸ volume1 ▸ media</span>
+        <button class="tbtn" title="Search">⌕</button>
+        <button class="tbtn" title="View">▤</button>
+      </div>
+
+      <div class="panes">
+        <section class="pane">
+          <div class="pane-head"><b>Local</b><span>~/Downloads</span></div>
+          <div class="cols"><span>Name</span><span>Size</span><span>Modified</span></div>
+          <div class="rows">
+            <div class="row"><span class="n">📁 Projects</span><span class="s">—</span><span class="d">Dec 4, 09:12</span></div>
+            <div class="row sel"><span class="n">💿 skiff-0.1.0.dmg</span><span class="s">38.2 MB</span><span class="d">Dec 5, 21:40</span></div>
+            <div class="row"><span class="n">📄 invoice-2294.pdf</span><span class="s">182 KB</span><span class="d">Dec 3, 14:02</span></div>
+            <div class="row"><span class="n">🖼 wallpaper.png</span><span class="s">4.1 MB</span><span class="d">Nov 28, 08:31</span></div>
+            <div class="row"><span class="n">📄 notes.txt</span><span class="s">2 KB</span><span class="d">Sep 2, 19:55</span></div>
+          </div>
+        </section>
+
+        <div class="splitter"></div>
+
+        <section class="pane">
+          <div class="pane-head"><b>Remote · nas.home</b><span>/volume1/media</span></div>
+          <div class="cols"><span>Name</span><span>Size</span><span>Modified</span></div>
+          <div class="rows">
+            <div class="row"><span class="n">📁 photos</span><span class="s">—</span><span class="d">Dec 1, 18:22</span></div>
+            <div class="row"><span class="n">📁 movies</span><span class="s">—</span><span class="d">Nov 20, 11:07</span></div>
+            <div class="row"><span class="n">📁 backups</span><span class="s">—</span><span class="d">Nov 15, 03:00</span></div>
+            <div class="row sel"><span class="n">💿 ubuntu-24.01.iso</span><span class="s">5.7 GB</span><span class="d">Oct 19, 10:44</span></div>
+            <div class="row"><span class="n">📄 checksums.txt</span><span class="s">1 KB</span><span class="d">Oct 19, 10:51</span></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="queue">
+        <div class="queue-head">Transfers <span class="count">2</span></div>
+        <div class="qrow">
+          <span>ubuntu-24.01.iso</span>
+          <span class="qdir">↑ to /volume1/iso</span>
+          <span class="bar"><i style="width:62%"></i></span>
+          <span class="qspeed">118 MB/s</span>
+        </div>
+        <div class="qrow">
+          <span>photo-roll.zip</span>
+          <span class="qdir">↓ from /volume1/photos</span>
+          <span class="bar"><i style="width:12%"></i></span>
+          <span class="qspeed">paused</span>
+        </div>
+      </div>
+
+      <div class="status">
+        <span>10 items</span>
+        <span>2 transfers</span>
+        <span>118.4 MB/s</span>
+        <span class="spacer"></span>
+        <span>SFTP · russh 0.66</span>
+        <span class="badge">M0 direction mock</span>
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

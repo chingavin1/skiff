@@ -1,0 +1,105 @@
+//! Protocol-agnostic file operations.
+//!
+//! Every backend (FTP, SFTP, WebDAV, SMB) implements [`Proto`]. The UI adapts
+//! to [`Capabilities`], so a backend that cannot resume uploads simply never
+//! offers the option.
+
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use async_trait::async_trait;
+
+/// Which wire protocol a session speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProtoKind {
+    Ftp,
+    Ftps,
+    Sftp,
+    Webdav,
+    Smb,
+}
+
+/// One directory entry.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub name: String,
+    /// Path relative to the session root; adapters normalize (no `..` escape).
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    /// Unix permission bits when the protocol exposes them (SFTP), else 0.
+    pub mode: u32,
+    pub is_symlink: bool,
+}
+
+/// What the connected backend supports. The UI greys out what is false.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    pub resume_download: bool,
+    pub resume_upload: bool,
+    pub mkdir: bool,
+    pub remove: bool,
+    pub rename: bool,
+    pub symlinks: bool,
+    pub set_mode: bool,
+    pub server_side_search: bool,
+    pub locks: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TransferOpts {
+    /// Attempt resume when the backend supports it.
+    pub resume: bool,
+    /// Verify with a checksum after transfer when supported.
+    pub verify: bool,
+}
+
+impl Default for TransferOpts {
+    fn default() -> Self {
+        Self { resume: true, verify: false }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProtoError {
+    #[error("authentication failed: {0}")]
+    Auth(String),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("permission denied: {0}")]
+    Denied(String),
+    #[error("protocol error: {0}")]
+    Protocol(String),
+    #[error("operation unsupported by this backend: {0}")]
+    Unsupported(String),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, ProtoError>;
+
+#[async_trait]
+pub trait Proto: Send + Sync {
+    fn kind(&self) -> ProtoKind;
+
+    /// Static capability matrix for this protocol.
+    fn capabilities(&self) -> Capabilities;
+
+    /// List one directory.
+    async fn list(&self, dir: &Path) -> Result<Vec<Entry>>;
+
+    async fn stat(&self, path: &Path) -> Result<Entry>;
+
+    async fn mkdir(&self, dir: &Path) -> Result<()>;
+
+    async fn remove(&self, path: &Path) -> Result<()>;
+
+    async fn rename(&self, from: &Path, to: &Path) -> Result<()>;
+
+    /// Download `remote` into local `dest`. Returns bytes transferred.
+    async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64>;
+
+    /// Upload local `src` to `remote`. Returns bytes transferred.
+    async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64>;
+}

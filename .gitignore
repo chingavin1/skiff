@@ -1,0 +1,16 @@
+# Rust
+/target
+**/target
+
+# Node / Tauri
+app/node_modules
+app/dist
+app/src-tauri/gen
+
+# Spikes
+spikes/keys/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

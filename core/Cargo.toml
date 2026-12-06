@@ -1,0 +1,10 @@
+[package]
+name = "skiff-core"
+version = "0.1.0"
+description = "Protocol engine for Skiff, the dual-pane file client"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait = "0.1"
+thiserror = "2"
