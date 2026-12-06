@@ -12,13 +12,15 @@ queue you can actually read, and a UI that feels at home on a Mac.
 
 ![Skiff — dual-pane file client](docs/screenshots/hero.png)
 
-> **Status: M1.5 complete.** The daily-driver transfer engine is in:
+> **Status: M2 complete — protocol parity.** The daily-driver transfer engine is in:
 > recursive folder transfers, parallel jobs with pause/resume/cancel,
 > drag & drop, multi-select, clipboard, saved sessions with OS-keychain
-> passwords, and host-key fingerprint prompting. macOS release candidates
-> are built automatically (see [Building](#building--releases)).
-> Next up: remote search, directory compare, and transfer maturity —
-> see [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md).
+> passwords, and host-key fingerprint prompting. Plus: tabs for multiple
+> sessions, remote search, directory compare with one-way apply, a
+> permissions editor (chmod/chown), symlink operations, and bulk rename.
+> macOS release candidates are built automatically (see [Building](#building--releases)).
+> Next up: transfer maturity — speed limits, checksum verification,
+> quick-look, and remote editing; see [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md).
 
 ## Transfers you can control
 
