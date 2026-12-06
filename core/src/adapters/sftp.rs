@@ -278,7 +278,7 @@ impl Proto for SftpProto {
         remote: &Path,
         dest: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
+        on_bytes: Box<dyn FnMut(u64) -> bool + Send>,
     ) -> Result<u64> {
         let session = self.session.lock().await;
         let mut src = session
@@ -321,7 +321,7 @@ impl Proto for SftpProto {
         src: &Path,
         remote: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
+        on_bytes: Box<dyn FnMut(u64) -> bool + Send>,
     ) -> Result<u64> {
         let session = self.session.lock().await;
         let mut input = tokio::fs::File::open(src).await?;

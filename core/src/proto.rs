@@ -102,12 +102,16 @@ pub trait Proto: Send + Sync {
 
     /// Download `remote` into local `dest`, reporting progress through
     /// `on_bytes` (cumulative bytes transferred this call). Returns bytes.
+    ///
+    /// `on_bytes` is boxed and `'static` so adapters can move it into
+    /// streaming bodies / spawned tasks (e.g. WebDAV upload streams).
+    /// Returning `false` aborts the transfer (cancel/pause).
     async fn download_progress(
         &self,
         remote: &Path,
         dest: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
+        on_bytes: Box<dyn FnMut(u64) -> bool + Send>,
     ) -> Result<u64>;
 
     /// Upload local `src` to `remote`, reporting progress through `on_bytes`.
@@ -116,17 +120,18 @@ pub trait Proto: Send + Sync {
         src: &Path,
         remote: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
+        on_bytes: Box<dyn FnMut(u64) -> bool + Send>,
     ) -> Result<u64>;
 
     /// Download without progress reporting.
     async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64> {
-        self.download_progress(remote, dest, opts, &mut |_| true)
+        self.download_progress(remote, dest, opts, Box::new(|_| true))
             .await
     }
 
     /// Upload without progress reporting.
     async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64> {
-        self.upload_progress(src, remote, opts, &mut |_| true).await
+        self.upload_progress(src, remote, opts, Box::new(|_| true))
+            .await
     }
 }

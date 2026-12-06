@@ -1,9 +1,12 @@
 //! Byte-counting IO wrappers used by adapters to report transfer progress.
 //!
 //! `on_bytes` returns `false` to abort the transfer: the wrapper then answers
-//! `ErrorKind::Interrupted`, which `tokio::io::copy` propagates. This is how
-//! cancellation reaches a transfer mid-flight (pause = cancel + re-issue with
-//! resume, which the adapters detect from the partial file).
+//! `ErrorKind::BrokenPipe` ("transfer cancelled"), which `tokio::io::copy`
+//! propagates immediately. It must NOT be `ErrorKind::Interrupted`: tokio's
+//! copy()/write_all() retry Interrupted forever (verified in tokio 1.54
+//! source), which would silently swallow the abort. This is how cancellation
+//! reaches a transfer mid-flight (pause = cancel + re-issue with resume,
+//! which the adapters detect from the partial file).
 
 use std::io;
 use std::pin::Pin;
@@ -12,7 +15,7 @@ use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 /// Wraps a writer and invokes `on_bytes` with the number of bytes written on
-/// each successful write. Returning `false` aborts with `Interrupted`.
+/// each successful write. Returning `false` aborts with `BrokenPipe`.
 pub struct CountingWriter<W, F> {
     inner: W,
     on_bytes: F,
@@ -36,7 +39,10 @@ impl<W: AsyncWrite + Unpin, F: FnMut(u64) -> bool + Unpin> AsyncWrite for Counti
                 if (this.on_bytes)(n as u64) {
                     Poll::Ready(Ok(n))
                 } else {
-                    Poll::Ready(Err(io::Error::from(io::ErrorKind::Interrupted)))
+                    Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "transfer cancelled",
+                )))
                 }
             }
             other => other,
@@ -55,7 +61,7 @@ impl<W: AsyncWrite + Unpin, F: FnMut(u64) -> bool + Unpin> AsyncWrite for Counti
 }
 
 /// Wraps a reader and invokes `on_bytes` with the number of bytes read on
-/// each successful read. Returning `false` aborts with `Interrupted`.
+/// each successful read. Returning `false` aborts with `BrokenPipe`.
 pub struct CountingReader<R, F> {
     inner: R,
     on_bytes: F,
@@ -81,7 +87,10 @@ impl<R: AsyncRead + Unpin, F: FnMut(u64) -> bool + Unpin> AsyncRead for Counting
                 if (this.on_bytes)(read as u64) {
                     Poll::Ready(Ok(()))
                 } else {
-                    Poll::Ready(Err(io::Error::from(io::ErrorKind::Interrupted)))
+                    Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "transfer cancelled",
+                )))
                 }
             }
             other => other,

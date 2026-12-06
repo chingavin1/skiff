@@ -128,7 +128,9 @@ async fn proto_of(state: &Sessions, id: &str) -> Result<Arc<dyn Proto>, String> 
 /// Map a transfer failure; cancelled transfers get a stable marker string.
 fn map_transfer_err(e: ProtoError) -> String {
     match e {
-        ProtoError::Io(e2) if e2.kind() == std::io::ErrorKind::Interrupted => {
+        // Cancellation signal from count_io wrappers (see core/src/count_io.rs:
+        // Interrupted is retried forever by tokio, so BrokenPipe is the abort).
+        ProtoError::Io(e2) if e2.kind() == std::io::ErrorKind::BrokenPipe => {
             "transfer cancelled".to_string()
         }
         other => other.to_string(),
@@ -704,6 +706,8 @@ async fn download_inner(
     let acc = transferred.clone();
     let emitter = app.clone();
     let label = remote.to_string();
+    // Owned clone so the progress closure is 'static (boxed trait object).
+    let cancel = flag.clone();
     proto
         .download_progress(
             Path::new(remote),
@@ -712,8 +716,8 @@ async fn download_inner(
                 resume,
                 verify: false,
             },
-            &mut move |n: u64| {
-                if flag.load(std::sync::atomic::Ordering::Relaxed) {
+            Box::new(move |n: u64| {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     return false;
                 }
                 let bytes = acc.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
@@ -725,7 +729,7 @@ async fn download_inner(
                     );
                 }
                 true
-            },
+            }),
         )
         .await
         .map_err(map_transfer_err)
@@ -778,6 +782,8 @@ async fn upload_inner(
     let acc = transferred.clone();
     let emitter = app.clone();
     let label = local.to_string();
+    // Owned clone so the progress closure is 'static (boxed trait object).
+    let cancel = flag.clone();
     proto
         .upload_progress(
             Path::new(local),
@@ -786,8 +792,8 @@ async fn upload_inner(
                 resume,
                 verify: false,
             },
-            &mut move |n: u64| {
-                if flag.load(std::sync::atomic::Ordering::Relaxed) {
+            Box::new(move |n: u64| {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     return false;
                 }
                 let bytes = acc.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
@@ -798,7 +804,7 @@ async fn upload_inner(
                     );
                 }
                 true
-            },
+            }),
         )
         .await
         .map_err(map_transfer_err)

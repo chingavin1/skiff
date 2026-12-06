@@ -46,7 +46,7 @@ impl Proto for SmbProto {
         _: &Path,
         _: &Path,
         _: &TransferOpts,
-        _: &mut (dyn FnMut(u64) -> bool + Send),
+        _: Box<dyn FnMut(u64) -> bool + Send>,
     ) -> Result<u64> {
         Err(unimpl("download"))
     }
@@ -56,7 +56,7 @@ impl Proto for SmbProto {
         _: &Path,
         _: &Path,
         _: &TransferOpts,
-        _: &mut (dyn FnMut(u64) -> bool + Send),
+        _: Box<dyn FnMut(u64) -> bool + Send>,
     ) -> Result<u64> {
         Err(unimpl("upload"))
     }
