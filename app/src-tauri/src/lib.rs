@@ -248,7 +248,7 @@ async fn connect_saved_session(
     app: tauri::AppHandle,
     state: State<'_, Sessions>,
     id: String,
-    password: ***
+    password: Option<String>,
 ) -> Result<(), String> {
     let list = read_sessions(&app)?;
     let entry = list
@@ -260,7 +260,7 @@ async fn connect_saved_session(
         host: entry.host,
         port: entry.port,
         user: entry.user,
-        password: ***
+        password: None,
         key_path: entry.key_path,
     };
     connect_with(app, state, id, cfg, false).await
