@@ -30,6 +30,8 @@ pub fn run() {
             walk_remote,
             remote_find,
             find_cancel,
+            remote_chmod,
+            remote_chown,
             stat_remote,
             download,
             upload,
@@ -85,6 +87,7 @@ struct EntryDto {
     is_dir: bool,
     size: u64,
     modified_ms: i64,
+    mode: u32,
 }
 
 #[derive(Serialize)]
@@ -108,6 +111,7 @@ fn to_dto(e: &Entry) -> EntryDto {
         is_dir: e.is_dir,
         size: e.size,
         modified_ms,
+        mode: e.mode,
     }
 }
 
@@ -162,12 +166,20 @@ fn list_local(path: String) -> Result<Vec<EntryDto>, String> {
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            md.permissions().mode() & 0o7777
+        };
+        #[cfg(not(unix))]
+        let mode = 0u32;
         out.push(EntryDto {
             name: entry.file_name().to_string_lossy().into_owned(),
             path: entry.path().to_string_lossy().into_owned(),
             is_dir: md.is_dir(),
             size: md.len(),
             modified_ms,
+            mode,
         });
     }
     out.sort_by(|a, b| {
@@ -762,6 +774,35 @@ struct FindItem {
     is_dir: bool,
     size: u64,
     modified_ms: i64,
+}
+
+#[tauri::command]
+async fn remote_chmod(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+    mode: u32,
+) -> Result<(), String> {
+    let proto = proto_of(&state, &id).await?;
+    proto
+        .set_mode(Path::new(&path), mode)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn remote_chown(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+    uid: Option<u32>,
+    gid: Option<u32>,
+) -> Result<(), String> {
+    let proto = proto_of(&state, &id).await?;
+    proto
+        .set_owner(Path::new(&path), uid, gid)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

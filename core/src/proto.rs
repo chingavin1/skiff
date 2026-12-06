@@ -100,6 +100,20 @@ pub trait Proto: Send + Sync {
 
     async fn rename(&self, from: &Path, to: &Path) -> Result<()>;
 
+    /// Change permission bits (POSIX mode). Backends without a wire-level
+    /// equivalent (WebDAV, SMB) keep the trait default: Unsupported.
+    async fn set_mode(&self, path: &Path, mode: u32) -> Result<()> {
+        let _ = (path, mode);
+        Err(ProtoError::Unsupported("chmod".into()))
+    }
+
+    /// Change owner/group. SFTP implements this where the server permits;
+    /// other backends keep the default: Unsupported.
+    async fn set_owner(&self, path: &Path, uid: Option<u32>, gid: Option<u32>) -> Result<()> {
+        let _ = (path, uid, gid);
+        Err(ProtoError::Unsupported("chown".into()))
+    }
+
     /// Download `remote` into local `dest`, reporting progress through
     /// `on_bytes` (cumulative bytes transferred this call). Returns bytes.
     ///

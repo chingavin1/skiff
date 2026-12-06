@@ -44,6 +44,7 @@
   let ctx = $state(null); // {x, y, pane, entry}
   let conflict = $state(null); // {files: [{name, dst}], resolve}
   let cmpApply = $state(null); // {copy, del, resolve} — compare apply confirmation
+  let perm = $state(null); // {items, bits, uid, gid, busy} — permissions dialog
   let dragSide = $state(null);
 
   // log
@@ -844,6 +845,66 @@
     runCompare();
   }
 
+  // ------------------------------------------------------------- permissions
+
+  function modeToSym(mode, isDir) {
+    if (!mode) return 'unknown';
+    const rwx = (b) => ((b & 4) ? 'r' : '-') + ((b & 2) ? 'w' : '-') + ((b & 1) ? 'x' : '-');
+    return (isDir ? 'd' : '-') + rwx((mode >> 6) & 7) + rwx((mode >> 3) & 7) + rwx(mode & 7);
+  }
+
+  /// Open the permissions dialog for the right-clicked entry — or the whole
+  /// selection when it is part of one (bulk apply, per the plan).
+  function openPerm(entry) {
+    const t = tab;
+    if (!t.sessionId || !entry) return;
+    const sel = view(t.remote);
+    const items = t.remote.sel.includes(entry.path)
+      ? sel.filter((e) => t.remote.sel.includes(e.path))
+      : [entry];
+    perm = { items, bits: items[0]?.mode || 0o644, uid: '', gid: '', busy: false };
+  }
+
+  function togglePermBit(bit, on) {
+    if (!perm) return;
+    perm.bits = on ? perm.bits | (1 << bit) : perm.bits & ~(1 << bit);
+  }
+
+  async function applyPerm() {
+    const t = tab;
+    const p = perm;
+    if (!p || p.busy || !t.sessionId) return;
+    p.busy = true;
+    let ok = 0;
+    const fails = [];
+    for (const it of p.items) {
+      try {
+        await invoke('remote_chmod', { id: t.sessionId, path: it.path, mode: p.bits });
+        ok++;
+      } catch (e) {
+        fails.push(`${it.name}: ${e}`);
+      }
+    }
+    if (active?.protocol === 'sftp' && (p.uid !== '' || p.gid !== '')) {
+      const uid = p.uid === '' ? null : parseInt(p.uid, 10);
+      const gid = p.gid === '' ? null : parseInt(p.gid, 10);
+      for (const it of p.items) {
+        try {
+          await invoke('remote_chown', { id: t.sessionId, path: it.path, uid, gid });
+        } catch (e) {
+          fails.push(`chown ${it.name}: ${e}`);
+        }
+      }
+    }
+    p.busy = false;
+    perm = null;
+    await loadRemote(t.remote.path || '.', true);
+    status = fails.length
+      ? `Permissions: ${ok} ok, ${fails.length} failed — ${fails[0]}`
+      : `Permissions updated on ${ok} item(s)`;
+    if (t.compare.open) runCompare();
+  }
+
   const totalSpeed = $derived(
     transfers.filter((t) => t.status === 'running').reduce((a, t) => a + (t.speed || 0), 0)
   );
@@ -1297,7 +1358,12 @@
           oncontextmenu={(evt) => {
             evt.preventDefault();
             evt.stopPropagation();
-            rowClick(side, e, i, { shiftKey: false, metaKey: false, ctrlKey: false });
+            // Right-clicking inside an existing multi-selection keeps it
+            // (bulk ops like Permissions act on the whole selection);
+            // right-clicking an unselected entry collapses to it.
+            if (!p.sel.includes(e.path)) {
+              rowClick(side, e, i, { shiftKey: false, metaKey: false, ctrlKey: false });
+            }
             openCtx(side, e, evt.clientX, evt.clientY);
           }}
           ondragstart={(evt) => onDragStart(side, e, i, evt)}
@@ -1333,6 +1399,9 @@
       <button onclick={() => ctxAct((c) => setClipboard('copy', c.pane))}>Copy (F5)</button>
       <button onclick={() => ctxAct((c) => setClipboard('move', c.pane))}>Move (F6)</button>
       <button onclick={() => ctxAct((c) => renameItem(c.pane, c.entry))}>Rename (F2)</button>
+      {#if ctx.pane === 'remote'}
+        <button onclick={() => ctxAct((c) => openPerm(c.entry))}>Permissions…</button>
+      {/if}
       <button class="danger" onclick={() => ctxAct((c) => deleteItems(c.pane, [c.entry]))}>Delete</button>
     {/if}
     <button onclick={() => ctxAct((c) => mkdir(c.pane))}>New folder… (F7)</button>
@@ -1394,6 +1463,44 @@
       <div class="modal-actions">
         <button onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(false); }}>Cancel</button>
         <button class="primary" onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(true); }}>Apply</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if perm}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h2>Permissions{perm.items.length > 1 ? ` (${perm.items.length} items)` : ''}</h2>
+      <p class="modal-p">
+        {perm.items.length === 1 ? perm.items[0].name : `${perm.items.length} selected items`}
+        — current: <code>{modeToSym(perm.items[0]?.mode, perm.items[0]?.isDir)}</code>
+        {perm.items[0]?.mode ? `0o${perm.items[0].mode.toString(8).padStart(3, '0')}` : ''}
+      </p>
+      <div class="permgrid">
+        {#each [['Owner', 6], ['Group', 3], ['Other', 0]] as [label, shift] (label)}
+          <div class="permrow">
+            <span class="permlabel">{label}</span>
+            {#each [['r', 2], ['w', 1], ['x', 0]] as [c, b] (c)}
+              <label class="permbox">
+                <input type="checkbox" checked={(perm.bits >> (shift + b)) & 1} onchange={(e) => togglePermBit(shift + b, e.target.checked)} />
+                {c}
+              </label>
+            {/each}
+          </div>
+        {/each}
+      </div>
+      <div class="permoct">0o{perm.bits.toString(8).padStart(3, '0')} · {modeToSym(perm.bits, perm.items[0]?.isDir)}</div>
+      {#if active?.protocol === 'sftp'}
+        <div class="permown">
+          <label>UID <input type="number" min="0" bind:value={perm.uid} placeholder="—" /></label>
+          <label>GID <input type="number" min="0" bind:value={perm.gid} placeholder="—" /></label>
+          <span class="permhint">blank = unchanged</span>
+        </div>
+      {/if}
+      <div class="modal-actions">
+        <button onclick={() => (perm = null)}>Cancel</button>
+        <button class="primary" disabled={perm.busy} onclick={applyPerm}>{perm.busy ? 'Applying…' : 'Apply'}</button>
       </div>
     </div>
   </div>
@@ -1608,4 +1715,13 @@
   .cmpstat.s-differs { color: #ffd60a; background: rgba(255, 214, 10, 0.12); }
   .cmpstat.s-left { color: #ff9f0a; background: rgba(255, 159, 10, 0.12); }
   .cmpstat.s-right { color: #0a84ff; background: rgba(10, 132, 255, 0.15); }
+
+  .permgrid { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+  .permrow { display: flex; align-items: center; gap: 12px; }
+  .permlabel { width: 52px; font-size: 12px; color: var(--muted-foreground, #888); }
+  .permbox { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+  .permoct { font-family: monospace; font-size: 13px; margin-bottom: 8px; }
+  .permown { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 12px; }
+  .permown input { width: 84px; }
+  .permhint { color: var(--muted-foreground, #888); font-size: 11px; }
 </style>

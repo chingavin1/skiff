@@ -170,8 +170,15 @@ server; drag a folder across panes.
    fence respected. Remote-vs-remote compare deferred (needs cross-session
    picker). Verified in mock mode: classification, modal counts, queue
    enqueue, cancel.
-6. Permissions editor: chmod dialog (SFTP attrs; FTP SITE CHMOD where
-   supported), bulk apply to selection; chown for SFTP when permitted.
+6. ✅ Permissions editor: right-click → Permissions… (remote pane) opens an
+   rwx checkbox grid (owner/group/other) with live octal + symbolic preview;
+   bulk-applies to the whole selection (right-click inside a multi-selection
+   now preserves it). SFTP: mode-only setstat + chown (UID/GID fields, shown
+   for SFTP sessions, server-permitted only). FTP: SITE CHMOD (capability
+   flipped on; 5xx from unsupporting servers surfaces). WebDAV/SMB: clean
+   Unsupported. Local listings now carry real Unix modes too. Live test
+   chmod_roundtrip added (env-gated). Mock-verified: single + bulk apply,
+   bit toggling, chown row gating.
 7. Symlink operations (SFTP readlink/create/delete); FTP: detect + follow.
 8. Bulk rename with regex/numbering preview.
 9. Active mode + IPv6 for FTP; connection keep-alive.

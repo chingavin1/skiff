@@ -148,3 +148,34 @@ async fn not_found_maps() {
         "expected NotFound, got {err:?}"
     );
 }
+
+/// chmod round-trip: set 0600, verify via stat, restore 0644. Env-gated like
+/// the other live tests (see cfg_from_env).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chmod_roundtrip() {
+    let Some(cfg) = cfg_from_env() else {
+        eprintln!("skipping: set SKIFF_SFTP_HOST/USER and provide /tmp/skiff-live-ed25519");
+        return;
+    };
+
+    let proto = SftpProto::connect(&cfg).await.expect("connect");
+    let dir = PathBuf::from("skiff_live");
+    let _ = proto.mkdir(&dir).await;
+    let f = dir.join("chmod-probe.bin");
+
+    // Create via upload (the trait has no bare-create).
+    let src = std::env::temp_dir().join("skiff-chmod-src.bin");
+    std::fs::write(&src, b"chmod").expect("write src");
+    proto
+        .upload(&src, &f, &TransferOpts::default())
+        .await
+        .expect("upload");
+
+    proto.set_mode(&f, 0o600).await.expect("chmod 600");
+    let e = proto.stat(&f).await.expect("stat");
+    assert_eq!(e.mode & 0o7777, 0o600, "mode after chmod 600");
+
+    proto.set_mode(&f, 0o644).await.expect("chmod 644");
+    let e = proto.stat(&f).await.expect("stat");
+    assert_eq!(e.mode & 0o7777, 0o644, "mode after chmod 644");
+}

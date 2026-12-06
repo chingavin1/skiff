@@ -90,10 +90,22 @@ impl Proto for FtpProto {
             remove: true,
             rename: true,
             symlinks: false, // LIST parsing is not reliable enough to trust
-            set_mode: false, // no portable way to set modes over plain FTP
+            // SITE CHMOD is widely supported (vsftpd, proftpd, pyftpdlib);
+            // servers without it answer 5xx and the error surfaces to the UI.
+            set_mode: true,
             server_side_search: false,
             locks: false,
         }
+    }
+
+    async fn set_mode(&self, path: &Path, mode: u32) -> Result<()> {
+        let mut ftp = self.ftp.lock().await;
+        // site() already validates a 2xx reply; a server without SITE CHMOD
+        // answers 5xx and suppaftp turns that into an error we surface.
+        ftp.site(format!("CHMOD {:o} {}", mode & 0o7777, path.display()))
+            .await
+            .map_err(ftp_err)?;
+        Ok(())
     }
 
     async fn list(&self, dir: &Path) -> Result<Vec<Entry>> {

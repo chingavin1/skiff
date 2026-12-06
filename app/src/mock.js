@@ -114,10 +114,10 @@ export function installMock() {
         case 'list_sessions':
           return [SESSION];
         case 'list_local':
-          return new Promise((r) => setTimeout(() => r(LOCAL_DIRS[args.path] || []), 80));
+          return new Promise((r) => setTimeout(() => r((LOCAL_DIRS[args.path] || []).map((e) => ({ ...e, mode: e.isDir ? 0o755 : 0o644 }))), 80));
         case 'list_remote': {
           const key = (args.path || '.').replace(/^\/+|\/+$/g, '') || '.';
-          return new Promise((r) => setTimeout(() => r(REMOTE[key] || []), 80));
+          return new Promise((r) => setTimeout(() => r((REMOTE[key] || []).map((e) => ({ ...e, mode: e.isDir ? 0o755 : 0o644 }))), 80));
         }
         case 'walk_local':
         case 'walk_remote':

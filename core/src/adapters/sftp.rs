@@ -203,6 +203,26 @@ impl Proto for SftpProto {
         ProtoKind::Sftp
     }
 
+    async fn set_mode(&self, path: &Path, mode: u32) -> Result<()> {
+        let session = self.session.lock().await;
+        // Only the permissions flag is set, so the server keeps size/times.
+        let mut attrs = FileAttributes::empty();
+        attrs.permissions = Some(mode & 0o7777);
+        session.set_metadata(path_str(path), attrs).await.map_err(sftp_err)
+    }
+
+    async fn set_owner(&self, path: &Path, uid: Option<u32>, gid: Option<u32>) -> Result<()> {
+        if uid.is_none() && gid.is_none() {
+            return Ok(());
+        }
+        let session = self.session.lock().await;
+        let mut attrs = FileAttributes::empty();
+        attrs.uid = uid;
+        attrs.gid = gid;
+        // Servers reject this without privileges — the error surfaces as-is.
+        session.set_metadata(path_str(path), attrs).await.map_err(sftp_err)
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             // open + seek makes offsets possible in both directions
