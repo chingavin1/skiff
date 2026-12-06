@@ -188,7 +188,14 @@ server; drag a folder across panes.
    MLSD facts; following is server-side (paths just work). WebDAV/SMB:
    clean Unsupported. Live test symlink_roundtrip added (env-gated).
    Mock-verified: badge, show-target, create flow.
-8. Bulk rename with regex/numbering preview.
+8. ✅ Bulk rename: select 2+ items in either pane → right-click → Bulk
+   rename… — two modes with a live old→new preview: regex find & replace
+   (case-insensitive option) and numbering (prefix + start + padding +
+   suffix, extension kept, numbers follow sort order). Invalid results,
+   duplicates, and collisions with unselected names are flagged red and
+   excluded; "unchanged" rows are muted. Apply button counts real changes
+   only, then reloads the pane. Frontend-only (reuses rename_local /
+   rename_remote). Mock-verified: regex preview, numbering, apply count.
 9. Active mode + IPv6 for FTP; connection keep-alive.
 Acceptance: all four protocol families browse/copy/move/delete/rename at
 parity in one build; compare-view resolves a 1000-file drift in < 5 s.

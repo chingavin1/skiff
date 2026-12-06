@@ -47,6 +47,42 @@
   let perm = $state(null); // {items, bits, uid, gid, busy} — permissions dialog
   let symLnk = $state(null); // {name, target, busy} — new symlink dialog
   let linkInfo = $state(null); // {name, target} — readlink result
+  let bulkRen = $state(null); // {side, mode, pattern, replace, ci, prefix, start, pad, suffix, busy}
+
+  /// Live preview for the bulk-rename dialog: regex find/replace or
+  /// prefix+number+suffix (extension kept, numbers follow sort order).
+  /// Collisions and invalid results are flagged and excluded from apply.
+  const bulkRows = $derived.by(() => {
+    const b = bulkRen;
+    if (!b) return [];
+    const pane = b.side === 'local' ? tab.local : tab.remote;
+    const sel = view(pane).filter((e) => pane.sel.includes(e.path));
+    const others = new Set(view(pane).filter((e) => !pane.sel.includes(e.path)).map((e) => e.name));
+    const seen = new Set();
+    return sel.map((e, i) => {
+      let next = e.name;
+      let problem = '';
+      if (b.mode === 'regex') {
+        if (b.pattern) {
+          try {
+            next = e.name.replace(new RegExp(b.pattern, b.ci ? 'gi' : 'g'), b.replace);
+          } catch (err) {
+            problem = `bad regex: ${err.message}`;
+          }
+        }
+      } else {
+        const dot = e.name.lastIndexOf('.');
+        const ext = e.isDir || dot <= 0 ? '' : e.name.slice(dot);
+        next = `${b.prefix}${String(b.start + i).padStart(b.pad, '0')}${b.suffix}${ext}`;
+      }
+      if (!problem && (!next || next.includes('/'))) problem = 'invalid name';
+      if (!problem && seen.has(next)) problem = 'duplicate target';
+      if (!problem && others.has(next)) problem = 'name collision';
+      if (!problem && next === e.name) problem = 'unchanged';
+      if (!problem) seen.add(next);
+      return { entry: e, old: e.name, next, problem };
+    });
+  });
   let dragSide = $state(null);
 
   // log
@@ -947,6 +983,50 @@
     }
   }
 
+  // ------------------------------------------------------------- bulk rename
+
+  function openBulkRename(side) {
+    const p = side === 'local' ? tab.local : tab.remote;
+    if (p.sel.length < 2) {
+      status = 'Select 2 or more items first.';
+      return;
+    }
+    bulkRen = { side, mode: 'regex', pattern: '', replace: '', ci: true, prefix: '', start: 1, pad: 2, suffix: '', busy: false };
+  }
+
+  async function applyBulkRename() {
+    const b = bulkRen;
+    if (!b || b.busy) return;
+    const changes = bulkRows.filter((r) => !r.problem && r.next !== r.old);
+    if (!changes.length) {
+      status = 'Nothing to rename.';
+      return;
+    }
+    b.busy = true;
+    let ok = 0;
+    const fails = [];
+    for (const r of changes) {
+      const dir = b.side === 'local' ? tab.local.path : tab.remote.path || '.';
+      try {
+        if (b.side === 'local') {
+          await invoke('rename_local', { from: r.entry.path, to: joinPath(dir, r.next) });
+        } else {
+          await invoke('rename_remote', { id: tab.sessionId, from: r.entry.path, to: joinPath(dir, r.next) });
+        }
+        ok++;
+      } catch (e) {
+        fails.push(`${r.old}: ${e}`);
+      }
+    }
+    b.busy = false;
+    bulkRen = null;
+    if (b.side === 'local') await loadLocal(tab.local.path, true);
+    else await loadRemote(tab.remote.path || '.', true);
+    status = fails.length
+      ? `Bulk rename: ${ok} ok, ${fails.length} failed — ${fails[0]}`
+      : `Renamed ${ok} item(s)`;
+  }
+
   const totalSpeed = $derived(
     transfers.filter((t) => t.status === 'running').reduce((a, t) => a + (t.speed || 0), 0)
   );
@@ -1448,6 +1528,9 @@
         {/if}
       {/if}
       <button class="danger" onclick={() => ctxAct((c) => deleteItems(c.pane, [c.entry]))}>Delete</button>
+      {#if tab[ctx.pane].sel.length >= 2}
+        <button onclick={() => ctxAct((c) => openBulkRename(c.pane))}>Bulk rename… ({tab[ctx.pane].sel.length})</button>
+      {/if}
     {/if}
     <button onclick={() => ctxAct((c) => mkdir(c.pane))}>New folder… (F7)</button>
     {#if ctx.pane === 'remote' && !ctx.entry}
@@ -1579,6 +1662,51 @@
       <code class="fp">{linkInfo.target}</code>
       <div class="modal-actions">
         <button class="primary" onclick={() => (linkInfo = null)}>Close</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if bulkRen}
+  <div class="modal-backdrop">
+    <div class="modal bulk">
+      <h2>Bulk rename — {bulkRen.side === 'local' ? 'Local' : tab.label} ({tab[bulkRen.side].sel.length} selected)</h2>
+      <div class="brmodes">
+        <button class:on={bulkRen.mode === 'regex'} onclick={() => (bulkRen.mode = 'regex')}>Find &amp; replace</button>
+        <button class:on={bulkRen.mode === 'number'} onclick={() => (bulkRen.mode = 'number')}>Numbering</button>
+      </div>
+      {#if bulkRen.mode === 'regex'}
+        <div class="brform">
+          <label>Regex <input type="text" bind:value={bulkRen.pattern} placeholder="\.bin$" /></label>
+          <label>Replace with <input type="text" bind:value={bulkRen.replace} placeholder=".bak" /></label>
+          <label class="brcheck"><input type="checkbox" bind:checked={bulkRen.ci} /> case-insensitive</label>
+        </div>
+      {:else}
+        <div class="brform">
+          <label>Prefix <input type="text" bind:value={bulkRen.prefix} placeholder="IMG_" /></label>
+          <div class="brrow3">
+            <label>Start <input type="number" bind:value={bulkRen.start} /></label>
+            <label>Pad <input type="number" min="1" max="9" bind:value={bulkRen.pad} /></label>
+            <label>Suffix <input type="text" bind:value={bulkRen.suffix} placeholder="_v2" /></label>
+          </div>
+          <span class="permhint">Extensions are kept; numbers follow the current sort order.</span>
+        </div>
+      {/if}
+      <div class="brpreview">
+        {#each bulkRows as r (r.entry.path)}
+          <div class="brrow" class:bad={!!r.problem && r.problem !== 'unchanged'}>
+            <span class="brold">{r.old}</span>
+            <span class="brarrow">→</span>
+            <span class="brnew">{r.next}</span>
+            {#if r.problem}<span class="brerr">{r.problem}</span>{/if}
+          </div>
+        {/each}
+      </div>
+      <div class="modal-actions">
+        <button onclick={() => (bulkRen = null)}>Cancel</button>
+        <button class="primary" disabled={bulkRen.busy} onclick={applyBulkRename}>
+          Apply ({bulkRows.filter((r) => !r.problem && r.next !== r.old).length})
+        </button>
       </div>
     </div>
   </div>
@@ -1805,4 +1933,35 @@
 
   .symlnk-form { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
   .symlnk-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+
+  .modal.bulk { width: 580px; max-width: 92vw; }
+  .brmodes { display: flex; gap: 6px; margin: 8px 0; }
+  .brmodes button {
+    padding: 4px 12px; border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px; background: transparent; color: inherit;
+    font-size: 12px; cursor: pointer;
+  }
+  .brmodes button.on { border-color: #0a84ff; color: #0a84ff; }
+  .brform { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+  .brform label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+  .brrow3 { display: flex; gap: 8px; }
+  .brrow3 label { flex: 1; }
+  .brcheck { flex-direction: row; align-items: center; gap: 6px; }
+  .brpreview {
+    max-height: 260px; overflow-y: auto; margin: 8px 0;
+    border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px;
+  }
+  .brrow {
+    display: flex; gap: 8px; align-items: baseline; padding: 4px 10px;
+    font-size: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  }
+  .brold {
+    flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--muted-foreground, #999);
+  }
+  .brarrow { color: var(--muted-foreground, #666); flex: none; }
+  .brnew { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brerr { color: #ff453a; font-size: 11px; flex: none; }
+  .brrow.bad .brnew { color: #ff453a; }
+  .brrow:not(.bad) .brerr { color: var(--muted-foreground, #888); }
 </style>
