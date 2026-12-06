@@ -9,6 +9,9 @@ from pyftpdlib.servers import FTPServer
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ftproot")
 authorizer = DummyAuthorizer()
 authorizer.add_user("skiffuser", "skiffpass", root, perm="elradfmwMT")
+# Anonymous login for the credential-free live tests (pyftpdlib never checks
+# the anonymous password; write perms are fine for a loopback test server).
+authorizer.add_anonymous(root, perm="elradfmwMT")
 
 handler = FTPHandler
 handler.authorizer = authorizer

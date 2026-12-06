@@ -1,14 +1,76 @@
-//! Ftp adapter — suppaftp (lands in M1).
+//! FTP adapter — suppaftp (tokio feature).
+//!
+//! REST resume is verified in BOTH directions (spikes/RESULTS.md): downloads
+//! resume via REST+RETR into the local partial; uploads resume via REST+STOR
+//! server-side append. Plain FTP only for M1 — explicit FTPS (suppaftp's TLS
+//! features) is a follow-up.
+//!
+//! One control connection behind a mutex: all commands serialize, which is
+//! the shape suppaftp expects (and all FTP servers tolerate).
+
 use std::path::Path;
 
 use async_trait::async_trait;
+use suppaftp::list::ListParser;
+use suppaftp::tokio::AsyncFtpStream;
+use suppaftp::types::{FileType, FtpError};
+use tokio::io::AsyncSeekExt;
+use tokio::sync::Mutex;
 
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
 
-pub struct FtpProto;
+/// How to reach and log in to an FTP server (plain FTP; FTPS lands later).
+#[derive(Debug, Clone)]
+pub struct FtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub password: String,
+}
 
-fn unimpl(op: &str) -> ProtoError {
-    ProtoError::Unsupported(format!("{op}: Ftp adapter lands in M1 (suppaftp)"))
+fn ftp_err(e: FtpError) -> ProtoError {
+    match e {
+        FtpError::UnexpectedResponse(resp) => {
+            // Status is a fieldless enum; the discriminant IS the reply code.
+            let code = resp.status as u16;
+            let msg = String::from_utf8_lossy(&resp.body).trim().to_string();
+            match code {
+                550 | 551 => ProtoError::NotFound(msg),
+                530 => ProtoError::Auth(msg),
+                _ => ProtoError::Protocol(format!("{code}: {}", resp.status)),
+            }
+        }
+        FtpError::ConnectionError(e) => ProtoError::Protocol(format!("ftp connection: {e}")),
+        other => ProtoError::Protocol(other.to_string()),
+    }
+}
+
+fn path_str(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// Try POSIX listing format, then DOS; None when neither parses.
+fn parse_list_line(line: &str) -> Option<suppaftp::list::File> {
+    ListParser::parse_posix(line).ok().or_else(|| ListParser::parse_dos(line).ok())
+}
+
+pub struct FtpProto {
+    ftp: Mutex<AsyncFtpStream>,
+}
+
+impl FtpProto {
+    /// Connect and log in.
+    pub async fn connect(cfg: &FtpConfig) -> Result<Self> {
+        let mut ftp = AsyncFtpStream::connect((cfg.host.as_str(), cfg.port))
+            .await
+            .map_err(ftp_err)?;
+        ftp.login(cfg.user.clone(), cfg.password.clone())
+            .await
+            .map_err(ftp_err)?;
+        Ok(Self {
+            ftp: Mutex::new(ftp),
+        })
+    }
 }
 
 #[async_trait]
@@ -18,34 +80,162 @@ impl Proto for FtpProto {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities::default()
+        Capabilities {
+            resume_download: true, // REST + RETR (verified vs pyftpdlib)
+            resume_upload: true,   // REST + STOR append (verified)
+            mkdir: true,
+            remove: true,
+            rename: true,
+            symlinks: false, // LIST parsing is not reliable enough to trust
+            set_mode: false, // no portable way to set modes over plain FTP
+            server_side_search: false,
+            locks: false,
+        }
     }
 
-    async fn list(&self, _: &Path) -> Result<Vec<Entry>> {
-        Err(unimpl("list"))
+    async fn list(&self, dir: &Path) -> Result<Vec<Entry>> {
+        let mut ftp = self.ftp.lock().await;
+        let lines = ftp.list(Some(&path_str(dir))).await.map_err(ftp_err)?;
+        let base = dir.to_path_buf();
+        let mut out = Vec::new();
+        for line in &lines {
+            if let Some(f) = parse_list_line(line) {
+                out.push(Entry {
+                    name: f.name().to_string(),
+                    path: base.join(f.name()),
+                    is_dir: f.is_directory(),
+                    size: f.size() as u64,
+                    modified: Some(f.modified()),
+                    mode: 0,
+                    is_symlink: f.is_symlink(),
+                });
+            }
+        }
+        Ok(out)
     }
 
-    async fn stat(&self, _: &Path) -> Result<Entry> {
-        Err(unimpl("stat"))
+    async fn stat(&self, path: &Path) -> Result<Entry> {
+        // FTP has no uniform single-path stat; LIST the parent and pick the
+        // entry. (A SIZE/MDTM hybrid can refine this later.)
+        let mut ftp = self.ftp.lock().await;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let want = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+        let lines = ftp.list(Some(&path_str(parent))).await.map_err(ftp_err)?;
+        let base = parent.to_path_buf();
+        for line in &lines {
+            if let Some(f) = parse_list_line(line) {
+                if f.name() == want {
+                    return Ok(Entry {
+                        name: f.name().to_string(),
+                        path: base.join(f.name()),
+                        is_dir: f.is_directory(),
+                        size: f.size() as u64,
+                        modified: Some(f.modified()),
+                        mode: 0,
+                        is_symlink: f.is_symlink(),
+                    });
+                }
+            }
+        }
+        Err(ProtoError::NotFound(path.to_string_lossy().into_owned()))
     }
 
-    async fn mkdir(&self, _: &Path) -> Result<()> {
-        Err(unimpl("mkdir"))
+    async fn mkdir(&self, dir: &Path) -> Result<()> {
+        let mut ftp = self.ftp.lock().await;
+        ftp.mkdir(&path_str(dir)).await.map_err(ftp_err)?;
+        Ok(())
     }
 
-    async fn remove(&self, _: &Path) -> Result<()> {
-        Err(unimpl("remove"))
+    async fn remove(&self, path: &Path) -> Result<()> {
+        let mut ftp = self.ftp.lock().await;
+        // Proto::remove is type-agnostic: try file (DELE), then directory (RMD).
+        match ftp.rm(&path_str(path)).await {
+            Ok(_) => Ok(()),
+            Err(file_err) => ftp
+                .rmdir(&path_str(path))
+                .await
+                .map_err(|_| ftp_err(file_err)),
+        }
     }
 
-    async fn rename(&self, _: &Path, _: &Path) -> Result<()> {
-        Err(unimpl("rename"))
+    async fn rename(&self, from: &Path, to: &Path) -> Result<()> {
+        let mut ftp = self.ftp.lock().await;
+        ftp.rename(&path_str(from), &path_str(to))
+            .await
+            .map_err(ftp_err)?;
+        Ok(())
     }
 
-    async fn download(&self, _: &Path, _: &Path, _: &TransferOpts) -> Result<u64> {
-        Err(unimpl("download"))
+    async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64> {
+        let mut ftp = self.ftp.lock().await;
+        ftp.transfer_type(FileType::Binary)
+            .await
+            .map_err(ftp_err)?;
+
+        let offset = if opts.resume {
+            tokio::fs::metadata(dest).await.map(|m| m.len()).unwrap_or(0)
+        } else {
+            0
+        };
+        let mut out = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .append(offset > 0)
+            .truncate(offset == 0)
+            .open(dest)
+            .await?;
+
+        if offset > 0 {
+            // REST primes the server to send the tail of the file.
+            ftp.resume_transfer(offset as usize).await.map_err(ftp_err)?;
+        }
+        let mut stream = ftp
+            .retr_as_stream(&path_str(remote))
+            .await
+            .map_err(ftp_err)?;
+        let n = tokio::io::copy(&mut stream, &mut out)
+            .await
+            .map_err(|e| ProtoError::Protocol(format!("ftp download: {e}")))?;
+        stream.finish().await.map_err(ftp_err)?;
+        // Reset REST so later transfers are unaffected.
+        let _ = ftp.resume_transfer(0).await;
+        Ok(n)
     }
 
-    async fn upload(&self, _: &Path, _: &Path, _: &TransferOpts) -> Result<u64> {
-        Err(unimpl("upload"))
+    async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64> {
+        let mut ftp = self.ftp.lock().await;
+        ftp.transfer_type(FileType::Binary)
+            .await
+            .map_err(ftp_err)?;
+
+        let mut input = tokio::fs::File::open(src).await?;
+        let local_size = input.metadata().await.map(|m| m.len()).unwrap_or(0);
+
+        let mut offset: u64 = 0;
+        if opts.resume {
+            let remote_size = ftp.size(&path_str(remote)).await.unwrap_or(0) as u64;
+            // Resume only when the remote holds a strict prefix-sized partial.
+            if remote_size > 0 && remote_size < local_size {
+                offset = remote_size;
+            }
+        }
+
+        if offset > 0 {
+            input.seek(std::io::SeekFrom::Start(offset)).await?;
+            // REST + STOR appends server-side (verified vs pyftpdlib).
+            ftp.resume_transfer(offset as usize).await.map_err(ftp_err)?;
+        }
+        let n = ftp
+            .put_file(&path_str(remote), &mut input)
+            .await
+            .map_err(ftp_err)?;
+        let _ = ftp.resume_transfer(0).await;
+        Ok(n)
     }
 }

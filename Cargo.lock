@@ -1976,6 +1976,7 @@ dependencies = [
  "async-trait",
  "russh",
  "russh-sftp",
+ "suppaftp",
  "thiserror",
  "tokio",
 ]
