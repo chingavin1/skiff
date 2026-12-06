@@ -67,7 +67,7 @@ Legend: ✅ done · 🔶 partial · ❌ missing. Milestone = where it lands.
 |---|---|---|---|---|
 | SFTP (key + password) | ✅ | ✅ | ✅ | — |
 | FTP + FTPS (explicit TLS) | ✅ FTPES | ✅ | 🔶 FTP only | M1.5 |
-| WebDAV / WebDAVS | ✅ | ✅ | 🔶 stub | M2 |
+| WebDAV / WebDAVS | ✅ | ✅ | ✅ full (6 live tests) | M2 ✅ |
 | SMB2/3 | ❌ (FTP-family tool) | ❌ | 🔶 stub (spike 7/7) | M2 |
 | Saved sessions + keychain storage | ✅ | ✅ (site manager) | ✅ | — |
 | Per-session start dirs (local + remote) | ✅ | ✅ | ❌ | M1.5 |
@@ -132,10 +132,13 @@ cancel another, resume the queue after restart; FTPS to a pyftpdlib-TLS
 server; drag a folder across panes.
 
 ### M2 — protocol parity + power navigation (~3 weeks)
-1. WebDAV adapter (reqwest; PROPFIND listing, PUT/GET, MKCOL, MOVE/COPY,
-   Range resume on download; upload resume stays whole-file PUT — documented).
-2. SMB2/3 adapter (smb-rs 0.12; resolve the pkcs1 pin strategy first — see
-   risks; custom transport for non-445 ports).
+1. ✅ WebDAV adapter (reqwest; PROPFIND listing, PUT/GET, MKCOL, MOVE,
+   Range resume on download; upload resume stays whole-file PUT — documented.
+   Landed with 6 live tests against ephemeral rclone; also fixed the transfer
+   cancellation signal — count_io now aborts with BrokenPipe, since tokio
+   retries Interrupted forever).
+2. SMB2/3 adapter (crate: `smb2` 0.43.4 — pure Rust, NTLM, no sspi/pkcs1,
+   so no lockfile conflict with russh; custom transport for non-445 ports).
 3. Tabs: multiple session pairs per window; per-tab panes/queue.
 4. Remote find: recursive walk with pattern match (SFTP/WebDAV), progress +
    cancel; results open in a list pane with "reveal in tree".
