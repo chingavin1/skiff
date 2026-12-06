@@ -1,0 +1,208 @@
+# Skiff ↔ WinSCP / FileZilla parity plan
+
+Goal: make Skiff a credible daily driver next to WinSCP and FileZilla for
+FTP/FTPS/SFTP/WebDAV/SMB work on Windows, Linux and macOS (x86_64 + arm64).
+
+This document is the gap analysis and the phased plan to close it. It extends
+`ROADMAP.md` (M1–M4) with concrete feature work; the fence (out of scope for
+1.0) is unchanged: two-way sync, VFS/mount, multi-cloud backends.
+
+Status baseline: RC build 4 — SFTP + FTP live-green, dual-pane UI with
+directory trees, saved sessions (OS keychain), transfer queue with byte-level
+progress and resume (both directions), rename/delete/mkdir, local FS ops.
+
+---
+
+## 1. What "parity" means here
+
+WinSCP and FileZilla converge on a common feature set. We target that common
+set, not every niche feature of either. A user should be able to switch from
+either tool to Skiff for day-to-day work without missing a core affordance.
+
+Explicitly **post-1.0 (fence)**: WinSCP-style scripting/automation engine,
+generic SSH tunnel manager, "keep remote up to date", plugin/extension API,
+full i18n (English-only for 1.0; string table extracted so translation is
+cheap later).
+
+## 2. Gap analysis
+
+Legend: ✅ done · 🔶 partial · ❌ missing. Milestone = where it lands.
+
+### 2.1 Transfers
+
+| Feature | WinSCP | FileZilla | Skiff | Land in |
+|---|---|---|---|---|
+| Single-file up/down with progress | ✅ | ✅ | ✅ | — |
+| Resume (interrupted transfers) | ✅ | ✅ | ✅ both protocols | — |
+| Recursive folder transfer | ✅ | ✅ | ❌ | M1.5 |
+| Parallel transfers (N files at once) | ✅ (jobs) | ✅ (up to 10) | ❌ | M1.5 |
+| Pause / resume / cancel / retry per item | ✅ | ✅ | ❌ (only auto-retry) | M1.5 |
+| Persistent queue across restarts | ✅ | ✅ | ❌ | M1.5 |
+| Conflict dialog (overwrite/rename/skip) | ✅ | ✅ | ❌ (silent overwrite) | M1.5 |
+| Speed limit | ✅ | ✅ | ❌ | M3 |
+| Checksum verification | ✅ (hash dialog) | ✅ | ❌ | M3 |
+| Transfer log window | ✅ | ✅ | ❌ | M1.5 |
+| Drag & drop between panes | ✅ | ✅ | ❌ | M1.5 |
+| Speed shown in queue | ✅ | ✅ | ❌ | M1.5 (cheap once progress exists) |
+
+### 2.2 File operations
+
+| Feature | WinSCP | FileZilla | Skiff | Land in |
+|---|---|---|---|---|
+| Multi-select (ctrl/shift, select all) | ✅ | ✅ | ❌ (single) | M1.5 |
+| Clipboard copy / move / paste | ✅ | ✅ | ❌ | M1.5 |
+| Context (right-click) menus | ✅ | ✅ | ❌ | M1.5 |
+| Keyboard shortcuts (F2/F5/F6/F7/Del/Enter/Bksp) | ✅ | ✅ | ❌ | M1.5 |
+| Permissions editor (chmod) | ✅ | ✅ | ❌ | M2 |
+| Ownership (chown, SFTP) | ✅ | ✅ | ❌ | M2 |
+| Symlinks (SFTP) | ✅ | ✅ | ❌ (listed, not operable) | M2 |
+| Remote find / search | ✅ | ✅ (server-dep.) | ❌ | M2 |
+| Directory comparison / 1-way sync view | ✅ (sync) | ✅ (compare) | ❌ | M2 |
+| Bulk rename (regex) | ✅ | ✅ | ❌ | M2 |
+| Recursive delete of folders | ✅ | ✅ | 🔶 (rmdir only) | M1.5 |
+
+### 2.3 Sessions & protocols
+
+| Feature | WinSCP | FileZilla | Skiff | Land in |
+|---|---|---|---|---|
+| SFTP (key + password) | ✅ | ✅ | ✅ | — |
+| FTP + FTPS (explicit TLS) | ✅ FTPES | ✅ | 🔶 FTP only | M1.5 |
+| WebDAV / WebDAVS | ✅ | ✅ | 🔶 stub | M2 |
+| SMB2/3 | ❌ (FTP-family tool) | ❌ | 🔶 stub (spike 7/7) | M2 |
+| Saved sessions + keychain storage | ✅ | ✅ (site manager) | ✅ | — |
+| Per-session start dirs (local + remote) | ✅ | ✅ | ❌ | M1.5 |
+| Host-key verification UI | ✅ | ✅ | ❌ (TOFU silent) | M1.5 |
+| Passive/active mode + IPv6 | ✅ | ✅ | 🔶 passive only | M2 |
+| Proxy (SOCKS/HTTP) | ✅ | ✅ | ❌ | M3 |
+| Anti-idle keep-alive + auto-reconnect | ✅ | ✅ | ❌ | M3 |
+| SSH agent / Pageant | ✅ | ❌ | ❌ | post-1.0 |
+| Tabs (multiple pairs per window) | ✅ | ✅ | ❌ | M2 |
+
+### 2.4 Editing & preview
+
+| Feature | WinSCP | FileZilla | Skiff | Land in |
+|---|---|---|---|---|
+| Remote edit (temp file + $EDITOR, re-upload) | ✅ | ✅ | ❌ | M3 |
+| Quick-look preview (text/image/PDF) | ✅ | ❌ | ❌ | M3 |
+| Open with external app (download→open) | ✅ | ✅ | ❌ | M3 |
+| Internal editor with save-back | ✅ | ✅ | ❌ | M3 (stretch) |
+
+### 2.5 UX & polish
+
+| Feature | WinSCP | FileZilla | Skiff | Land in |
+|---|---|---|---|---|
+| Directory trees per pane | ✅ | ✅ | ✅ | — |
+| Sort options + hidden-files toggle | ✅ | ✅ | 🔶 (fixed sort) | M1.5 |
+| Selection summary (count/size in status) | ✅ | ✅ | 🔶 | M1.5 |
+| Dark mode / Mac chrome | ✅ | ✅ | ✅ | — |
+| Settings/preferences window | ✅ | ✅ | ❌ | M4 |
+| Auto-update | ✅ | ✅ | ❌ | M4 |
+| Signed + notarized installers | ✅ | ✅ | ❌ | M4 |
+| Windows (msi/nsis) + Linux (deb/rpm/AppImage) packages | ✅ | ✅ | ❌ | M4 |
+
+## 3. Phased plan
+
+Each phase ends with a testable RC on macOS (same CI path as today) plus the
+Linux/Windows matrices once M4 starts.
+
+### M1.5 — daily-driver ergonomics (next ~2 weeks)
+The table-stakes layer; nothing else matters if these are missing.
+1. Recursive folder transfer (walk + per-file items in the queue).
+2. Parallel transfer engine: N concurrent jobs (default 2, cap 8), per-job
+   cancel; queue items pause/resume/retry; queue persisted to config dir.
+3. Conflict dialog on existing targets: overwrite / keep both / skip / apply
+   to all.
+4. Multi-select (click, ctrl-click, shift-range, Ctrl+A) driving all bulk ops.
+5. Clipboard copy/move/paste between panes (same-protocol copy = server-side
+   where possible: SFTP `rename`-based move, FTP RNFR/RNTO; cross-pane copy =
+   download+upload).
+6. Drag & drop between panes (HTML5 DnD over the file lists).
+7. Context menus on rows + panes; keyboard shortcuts (F2 rename, F5 copy,
+   F6 move, F7 mkdir, Del, Enter, Backspace, Ctrl+A, Ctrl+L focus path bar).
+8. Recursive folder delete (confirm with item count).
+9. FTPS: suppaftp TLS feature, explicit AUTH TLS option in the connect
+   dialog; cert-validation UI (accept/reject + remember) — folds into #10.
+10. Host-key UI: first-connect prompt (fingerprint, accept/reject), known
+    hosts store per session, replace silent TOFU.
+11. Sort/hidden toggles + selection summary in the status bar.
+12. Per-session start directories (saved in the session entry).
+13. Transfer log view (append-only, per-session, saveable).
+Acceptance: move a 5 GB tree SFTP both ways with parallel jobs, pause one,
+cancel another, resume the queue after restart; FTPS to a pyftpdlib-TLS
+server; drag a folder across panes.
+
+### M2 — protocol parity + power navigation (~3 weeks)
+1. WebDAV adapter (reqwest; PROPFIND listing, PUT/GET, MKCOL, MOVE/COPY,
+   Range resume on download; upload resume stays whole-file PUT — documented).
+2. SMB2/3 adapter (smb-rs 0.12; resolve the pkcs1 pin strategy first — see
+   risks; custom transport for non-445 ports).
+3. Tabs: multiple session pairs per window; per-tab panes/queue.
+4. Remote find: recursive walk with pattern match (SFTP/WebDAV), progress +
+   cancel; results open in a list pane with "reveal in tree".
+5. Directory comparison view: two remote dirs (or local/remote), diff by
+   name/size/mtime, 1-way "make left like right" apply. (Read-only compare +
+   explicit one-way apply — NOT two-way sync; fence respected.)
+6. Permissions editor: chmod dialog (SFTP attrs; FTP SITE CHMOD where
+   supported), bulk apply to selection; chown for SFTP when permitted.
+7. Symlink operations (SFTP readlink/create/delete); FTP: detect + follow.
+8. Bulk rename with regex/numbering preview.
+9. Active mode + IPv6 for FTP; connection keep-alive.
+Acceptance: all four protocol families browse/copy/move/delete/rename at
+parity in one build; compare-view resolves a 1000-file drift in < 5 s.
+
+### M3 — transfer maturity + editing (~3 weeks)
+1. Speed limiter (token-bucket in the transfer engine, per-job + global).
+2. Checksum verification: post-transfer SHA-256 of local source vs remote
+   re-read (opt-in per transfer; SFTP/FTP/WebDAV all support ranged reads).
+3. Quick-look: text (ranged read + decode), images (native), PDF (ranged
+   read + webview); keyboard paged through selection.
+4. Remote edit: temp download → $EDITOR/$VISUAL (configurable) → detect save
+   → re-upload with conflict check; "open with" external app (temp + launch).
+5. Proxy support (SOCKS5/HTTP CONNECT) for FTP/SFTP/WebDAV.
+6. Auto-reconnect with session resume (re-list, re-queue interrupted items).
+7. Internal editor (stretch; only if external-editor flow feels weak).
+Acceptance: edit a remote config in $EDITOR and see it updated server-side;
+throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
+
+### M4 — packaging, trust, 1.0 (~2–3 weeks)
+1. Code signing: macOS Developer ID + notarization (needs Apple Developer
+   account — user decision), Windows Authenticode cert (buy early).
+2. Tauri updater (signed update manifests per platform).
+3. Installers: dmg (done) → msi/nsis (Windows), deb/rpm/AppImage (Linux);
+   arm64 + x86_64 both.
+4. Settings window (general, transfers, editors, keys, proxies, logs).
+5. CI: full 3-OS × 2-arch matrix green + release artifacts auto-attached.
+6. Docs: user guide (connect, transfer, edit, permissions), FAQ.
+Acceptance: signed+notarized installs on all 3 OSes × 2 arches; updater
+moves 0.1 → 0.2 cleanly.
+
+## 4. Risks & mitigations
+
+1. **SMB pkcs1 pin conflict** (sspi pins pkcs1 0.8.0-rc.x; russh wants
+   ^0.8): spike proved smb-rs works standalone. Mitigation: keep the SMB
+   adapter in a crate with its own pinned lockfile (sidecar process or
+   vendored patch) — decided before M2 starts.
+2. **WebDAV upload resume**: Content-Range PUT silently overwrites on some
+   servers (spike-verified). Mitigation: whole-file PUT via temp file; UI
+   never offers upload resume for WebDAV (capabilities-driven, honest).
+3. **FTPS server variety** (self-signed certs, old TLS): mitigation = cert
+   prompt UI with fingerprint + remember; test against pyftpdlib-TLS and
+   vsftpd in CI.
+4. **Keychain on Linux** (headless → no Secret Service): sessions still
+   save; password prompts each connect (already the designed fallback).
+5. **Signing lead time**: Apple/Windows cert procurement is calendar time,
+   not code — start in M2 even though it lands in M4.
+6. **Scope creep into sync**: the compare view is one-way-apply only;
+   two-way sync stays fenced per ROADMAP.
+
+## 5. Effort summary
+
+| Phase | Theme | Est. | RC deliverable |
+|---|---|---|---|
+| M1.5 | Ergonomics (drag, multi-select, queue, FTPS, host keys) | ~2 wks | macOS RC 0.2 |
+| M2 | WebDAV + SMB + tabs + search + compare + permissions | ~3 wks | RC 0.3 |
+| M3 | Speed limits, checksums, quick-look, remote edit, proxies | ~3 wks | RC 0.4 |
+| M4 | Signing, notarization, updater, installers, settings | ~2–3 wks | **1.0** |
+
+Total to 1.0 parity: ~10–11 weeks of focused work, assuming the SMB crate
+decision and cert procurement don't stall.

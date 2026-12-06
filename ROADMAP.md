@@ -19,11 +19,13 @@ directory mount / VFS, multi-cloud storage backends.
 
 ## Milestones
 
-**Current status (2026-12-06):** M0 complete. M1 in progress — SFTP and FTP
-adapters live-green (russh key auth, suppaftp REST resume both directions),
-dual-pane UI wired to skiff-core; macOS RC building via GitHub Actions
-(private repo). Remaining for M1 exit: byte-level transfer progress,
-bookmarks/saved sessions, keychain storage.
+**Current status (2026-12-06):** M0 complete. M1 substantially complete —
+SFTP + FTP adapters live-green, byte-level transfer progress with resume in
+the queue, saved sessions with OS-keychain storage, directory trees per pane,
+macOS RC builds shipping via GitHub Actions (private repo). The full
+WinSCP/FileZilla feature-parity plan lives in **docs/PARITY-PLAN.md**; next
+phase is M1.5 (daily-driver ergonomics: folder transfer, parallel queue,
+drag & drop, multi-select, FTPS, host-key UI).
 
 | Phase | Scope | Acceptance | Est. |
 |---|---|---|---|
