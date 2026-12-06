@@ -68,7 +68,7 @@ Legend: ✅ done · 🔶 partial · ❌ missing. Milestone = where it lands.
 | SFTP (key + password) | ✅ | ✅ | ✅ | — |
 | FTP + FTPS (explicit TLS) | ✅ FTPES | ✅ | 🔶 FTP only | M1.5 |
 | WebDAV / WebDAVS | ✅ | ✅ | ✅ full (6 live tests) | M2 ✅ |
-| SMB2/3 | ❌ (FTP-family tool) | ❌ | ✅ full (live tests pending) | M2 ✅ |
+| SMB2/3 | ❌ (FTP-family tool) | ❌ | ✅ full (6 live tests) | M2 ✅ |
 | Saved sessions + keychain storage | ✅ | ✅ (site manager) | ✅ | — |
 | Per-session start dirs (local + remote) | ✅ | ✅ | ❌ | M1.5 |
 | Host-key verification UI | ✅ | ✅ | ❌ (TOFU silent) | M1.5 |
@@ -142,8 +142,13 @@ server; drag a folder across panes.
    give download resume; streaming `FileWriter` for uploads (upload resume
    deferred to M3 — crate has `open_file_writer_resume`, needs version checks
    first). `auto_reconnect` on: the crate replays idempotent ops across
-   reconnects. Live tests pending: the crate's `TestServers` needs the
-   `docker` CLI (host has podman only) — revisit with a shim or a real server.
+   reconnects. Live tests: `core/tests/smb_live.rs` (6 tests) runs against a
+   throwaway Samba in podman (`dperson/samba`; note its default share is
+   READ-ONLY — share spec `name;/path;browsable;ro;guest` needs an explicit
+   `no`); env-gated via SKIFF_SMB_ADDR, recipe in the test header. First run
+   caught a real bug: resume overwrote the prefix (missing seek to offset
+   before write_all) — fixed. The crate's own `TestServers` hardcodes the
+   `docker` CLI, hence podman directly.
 3. Tabs: multiple session pairs per window; per-tab panes/queue.
 4. Remote find: recursive walk with pattern match (SFTP/WebDAV), progress +
    cancel; results open in a list pane with "reveal in tree".

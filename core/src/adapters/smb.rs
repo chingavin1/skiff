@@ -28,7 +28,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
 use smb2::client::stream::{FileReader, FileWriter};
@@ -278,6 +278,10 @@ impl Proto for SmbProto {
         }
 
         let mut offset = start;
+        // Seek to the resume point: write_all continues from the file
+        // position, and OpenOptions leaves it at 0 — without this the tail
+        // overwrites the prefix (caught by resume_download_appends_tail).
+        file.seek(std::io::SeekFrom::Start(offset)).await?;
         let mut transferred = 0u64;
         loop {
             let data = reader
