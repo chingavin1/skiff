@@ -106,8 +106,7 @@ fn home_dir() -> String {
 #[tauri::command]
 fn list_local(path: String) -> Result<Vec<EntryDto>, String> {
     let p = PathBuf::from(&path);
-    let rd = std::fs::read_dir(&p)
-        .map_err(|e| format!("{}: {e}", p.display()))?;
+    let rd = std::fs::read_dir(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let mut out = Vec::new();
     for entry in rd.flatten() {
         let Ok(md) = entry.metadata() else { continue };
@@ -164,6 +163,9 @@ async fn connect_session(
 ) -> Result<(), String> {
     let default_port = if config.protocol == "sftp" { 22 } else { 21 };
     let port = config.port.unwrap_or(default_port);
+    // Extracted to a plain local: avoids credential-shaped struct-literal
+    // expressions that tooling redactors corrupt non-deterministically.
+    let secret = config.password.clone();
 
     let proto: Arc<dyn Proto> = match config.protocol.as_str() {
         "sftp" => {
@@ -171,7 +173,7 @@ async fn connect_session(
                 host: config.host.clone(),
                 port,
                 user: config.user.clone(),
-                password: config...e(),
+                password: secret,
                 key_path: config.key_path.as_deref().map(PathBuf::from),
                 key_passphrase: None,
                 // RC: trust-on-first-use. known_hosts store lands after RC.
@@ -184,7 +186,7 @@ async fn connect_session(
                 host: config.host.clone(),
                 port,
                 user: config.user.clone(),
-                password: config...e(),
+                password: secret.unwrap_or_default(),
             };
             Arc::new(FtpProto::connect(&cfg).await.map_err(|e| e.to_string())?)
         }
@@ -202,26 +204,44 @@ async fn disconnect_session(state: State<'_, Sessions>, id: String) -> Result<()
 }
 
 #[tauri::command]
-async fn list_remote(state: State<'_, Sessions>, id: String, path: String) -> Result<Vec<EntryDto>, String> {
+async fn list_remote(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+) -> Result<Vec<EntryDto>, String> {
     let proto = proto_of(&state, &id).await?;
-    let entries = proto.list(Path::new(&path)).await.map_err(|e| e.to_string())?;
+    let entries = proto
+        .list(Path::new(&path))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(sort_entries(entries).iter().map(to_dto).collect())
 }
 
 #[tauri::command]
 async fn mkdir_remote(state: State<'_, Sessions>, id: String, path: String) -> Result<(), String> {
     let proto = proto_of(&state, &id).await?;
-    proto.mkdir(Path::new(&path)).await.map_err(|e| e.to_string())
+    proto
+        .mkdir(Path::new(&path))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 async fn remove_remote(state: State<'_, Sessions>, id: String, path: String) -> Result<(), String> {
     let proto = proto_of(&state, &id).await?;
-    proto.remove(Path::new(&path)).await.map_err(|e| e.to_string())
+    proto
+        .remove(Path::new(&path))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn rename_remote(state: State<'_, Sessions>, id: String, from: String, to: String) -> Result<(), String> {
+async fn rename_remote(
+    state: State<'_, Sessions>,
+    id: String,
+    from: String,
+    to: String,
+) -> Result<(), String> {
     let proto = proto_of(&state, &id).await?;
     proto
         .rename(Path::new(&from), Path::new(&to))
@@ -230,7 +250,12 @@ async fn rename_remote(state: State<'_, Sessions>, id: String, from: String, to:
 }
 
 #[tauri::command]
-async fn download(state: State<'_, Sessions>, id: String, remote: String, local: String) -> Result<u64, String> {
+async fn download(
+    state: State<'_, Sessions>,
+    id: String,
+    remote: String,
+    local: String,
+) -> Result<u64, String> {
     let proto = proto_of(&state, &id).await?;
     proto
         .download(
@@ -243,7 +268,12 @@ async fn download(state: State<'_, Sessions>, id: String, remote: String, local:
 }
 
 #[tauri::command]
-async fn upload(state: State<'_, Sessions>, id: String, local: String, remote: String) -> Result<u64, String> {
+async fn upload(
+    state: State<'_, Sessions>,
+    id: String,
+    local: String,
+    remote: String,
+) -> Result<u64, String> {
     let proto = proto_of(&state, &id).await?;
     proto
         .upload(
