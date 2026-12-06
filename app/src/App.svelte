@@ -20,7 +20,11 @@
   // Tabs: each owns a local+remote pane pair, its own navigation history,
   // and an optional connected session. The transfer queue stays global.
   function tab0(id) {
-    return { id, sessionId: null, label: 'New tab', local: pane0(), remote: pane0(), histLocal: [], histRemote: [], pathDraft: { local: '', remote: '' } };
+    return {
+      id, sessionId: null, label: 'New tab', local: pane0(), remote: pane0(),
+      histLocal: [], histRemote: [], pathDraft: { local: '', remote: '' },
+      find: { open: false, pattern: '', running: false, searched: false, results: [], scanned: 0, matched: 0, truncated: false, cancelled: false, findId: null },
+    };
   }
   let tabs = $state([tab0('tab0')]);
   let activeTabId = $state('tab0');
@@ -702,6 +706,54 @@
     transfers = transfers.filter((t) => ['running', 'queued', 'paused'].includes(t.status));
   }
 
+  // ---------------------------------------------------------------- remote find
+
+  async function startFind() {
+    const t = tab;
+    if (!t.sessionId || t.find.running) return;
+    const findId = uid();
+    t.find = { ...t.find, open: true, running: true, searched: false, results: [], scanned: 0, matched: 0, truncated: false, cancelled: false, findId };
+    try {
+      const [items, truncated, scanned] = await invoke('remote_find', {
+        findId,
+        id: t.sessionId,
+        root: t.remote.path || '.',
+        pattern: t.find.pattern,
+        maxResults: 2000,
+      });
+      // The tab may have been closed or switched away mid-search.
+      const owner = tabs.find((x) => x.find.findId === findId);
+      if (owner) {
+        owner.find.running = false;
+        owner.find.results = items;
+        owner.find.truncated = truncated;
+        owner.find.scanned = scanned;
+        owner.find.searched = true;
+      }
+    } catch (e) {
+      const owner = tabs.find((x) => x.find.findId === findId);
+      if (owner) owner.find.running = false;
+      status = String(e);
+    }
+  }
+
+  async function cancelFind() {
+    const t = tab;
+    if (!t.find.findId) return;
+    t.find.cancelled = true;
+    try { await invoke('find_cancel', { findId: t.find.findId }); } catch { /* already finished */ }
+  }
+
+  async function revealFind(f) {
+    const t = tab;
+    if (!t.sessionId) return;
+    await loadRemote(parentPath(f.path), false);
+    const list = view(t.remote);
+    t.remote.sel = [f.path];
+    t.remote.lastIdx = list.findIndex((x) => x.path === f.path);
+    status = `Revealed ${f.name}`;
+  }
+
   const totalSpeed = $derived(
     transfers.filter((t) => t.status === 'running').reduce((a, t) => a + (t.speed || 0), 0)
   );
@@ -799,6 +851,9 @@
       case 'w':
         if (mod) { evt.preventDefault(); closeTab(activeTabId); }
         break;
+      case 'f':
+        if (mod) { evt.preventDefault(); tab.find.open = !tab.find.open; }
+        break;
       case 'a':
         if (mod) { evt.preventDefault(); p.sel = list.map((x) => x.path); }
         break;
@@ -855,6 +910,17 @@
       t.lastT = now;
       t.lastB = bytes;
       transfers = [...transfers];
+    });
+    return () => { p.then((fn) => fn()); };
+  });
+
+  $effect(() => {
+    const p = listen('find-progress', (ev) => {
+      const owner = tabs.find((x) => x.find && x.find.findId === ev.payload.findId);
+      if (owner && owner.find.running) {
+        owner.find.scanned = ev.payload.scanned;
+        owner.find.matched = ev.payload.matched;
+      }
     });
     return () => { p.then((fn) => fn()); };
   });
@@ -996,6 +1062,49 @@
         </div>
       {/if}
 
+      {#if tab.find.open}
+        <div class="queue findpanel">
+          <div class="queue-head">
+            Find on {tab.label}
+            <input
+              class="findinput"
+              type="text"
+              placeholder="name glob — *.log, backup* (empty = everything)"
+              bind:value={tab.find.pattern}
+              onkeydown={(e) => { if (e.key === 'Enter' && !tab.find.running) startFind(); }}
+            />
+            <button class="tbtn" disabled={tab.find.running || !tab.sessionId} onclick={startFind}>Go</button>
+            {#if tab.find.running}
+              <button class="tbtn" onclick={cancelFind}>Cancel</button>
+            {:else}
+              <button class="tbtn" onclick={() => (tab.find.open = false)}>✕</button>
+            {/if}
+          </div>
+          <div class="findstatus">
+            {#if tab.find.running}
+              Scanning… {tab.find.scanned} directories, {tab.find.matched} matches so far
+            {:else if tab.find.results.length}
+              {tab.find.results.length} match(es){tab.find.truncated ? ' — truncated at the result cap' : ''}{tab.find.cancelled ? ' — cancelled, partial results' : ''}
+            {:else if tab.find.searched}
+              No matches under {tab.remote.path || '.'}.
+            {:else}
+              Recursive name search on the remote session. Globs: * and ?, case-insensitive.
+            {/if}
+          </div>
+          <div class="findrows">
+            {#each tab.find.results as f (f.path)}
+              <div class="qrow" title={f.path} ondblclick={() => revealFind(f)}>
+                <span class="qname">{f.isDir ? '🗀' : fileIcon(f.name)} {f.name}</span>
+                <span class="qmeta fpath">{f.path}</span>
+                <span class="qmeta">{f.isDir ? '' : fmtSize(f.size)}</span>
+                <span class="qmeta">{fmtTime(f.modifiedMs)}</span>
+                <span class="qbtns"><button title="Reveal in remote pane" onclick={() => revealFind(f)}>→ pane</button></span>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
       <div class="status">
         {#if selInfo(tab.local).count > 1}
           <span>{selInfo(tab.local).count} selected ({fmtSize(selInfo(tab.local).size)})</span>
@@ -1031,6 +1140,7 @@
         <button class="tbtn wide" title="Upload selected (F5→paste, or drag)" onclick={() => pasteItems(tab.local.entries.filter((e) => tab.local.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'local', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'local', 'remote', 'copy')} disabled={!active}>⬆ Upload</button>
       {:else}
         <button class="tbtn wide" title="Download selected" onclick={() => pasteItems(tab.remote.entries.filter((e) => tab.remote.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'remote', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'remote', 'local', 'copy')} disabled={!active}>⬇ Download</button>
+        <button class="tbtn" title="Find on this server (Ctrl+F)" onclick={() => (tab.find.open = !tab.find.open)}>🔍</button>
       {/if}
       <span class="spacer"></span>
       <button class="tbtn sbtn" class:on={p.sort === 'name'} title="Sort by name" onclick={() => toggleSort(side, 'name')}>Name{p.sort === 'name' ? (p.asc ? '↑' : '↓') : ''}</button>
@@ -1339,4 +1449,13 @@
     cursor: pointer; font-size: 13px; padding: 4px 10px; border-radius: 8px; font-family: inherit; flex: none;
   }
   .tnew:hover { color: inherit; background: var(--accent, #2a2a2e); }
+
+  .findinput {
+    flex: 1; min-width: 140px; padding: 4px 8px; font: inherit; font-size: 12px;
+    background: var(--background, #141416); color: inherit;
+    border: 1px solid var(--border, #444); border-radius: 6px;
+  }
+  .findstatus { padding: 4px 10px; font-size: 11px; color: var(--muted-foreground, #888); }
+  .findrows { max-height: 220px; overflow-y: auto; }
+  .findrows .fpath { flex: 1.4; }
 </style>

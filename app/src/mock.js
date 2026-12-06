@@ -122,6 +122,26 @@ export function installMock() {
         case 'walk_local':
         case 'walk_remote':
           return [];
+        case 'remote_find': {
+          // Canned recursive results across the demo tree, glob-filtered
+          // like the backend (* and ?, case-insensitive).
+          const items = [
+            { path: 'backup/nas-2026-12-05.tar.gz', name: 'nas-2026-12-05.tar.gz', isDir: false, size: Math.round(2.4 * 1024 * 1024 * 1024), modifiedMs: NOW - Math.round(0.4 * DAY) },
+            { path: 'backup/nas-2026-11-30.tar.gz', name: 'nas-2026-11-30.tar.gz', isDir: false, size: Math.round(2.3 * 1024 * 1024 * 1024), modifiedMs: NOW - Math.round(6 * DAY) },
+            { path: 'www/index.html', name: 'index.html', isDir: false, size: 14 * 1024, modifiedMs: NOW - Math.round(1 * DAY) },
+          ];
+          const pat = (args.pattern || '').trim();
+          let filtered = items;
+          if (pat) {
+            const rx = new RegExp(
+              '^' + pat.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$',
+              'i'
+            );
+            filtered = items.filter((x) => rx.test(x.name));
+          }
+          emit('find-progress', { findId: args.findId, scanned: 4, matched: filtered.length }).catch(() => {});
+          return new Promise((r) => setTimeout(() => r([filtered, false, 12]), 600));
+        }
         case 'local_exists':
           return false;
         case 'stat_remote':

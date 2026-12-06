@@ -6,6 +6,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(Sessions::default())
         .manage(Transfers::default())
+        .manage(Finds::default())
         .invoke_handler(tauri::generate_handler![
             home_dir,
             list_local,
@@ -27,6 +28,8 @@ pub fn run() {
             remove_remote,
             rename_remote,
             walk_remote,
+            remote_find,
+            find_cancel,
             stat_remote,
             download,
             upload,
@@ -714,6 +717,135 @@ async fn walk_remote(
     Ok(out)
 }
 
+// ------------------------------------------------------------- remote find
+
+/// In-flight find tasks: find_id -> cancel flag. `find_cancel` sets the
+/// flag; the walk checks it after every directory listing (mirrors the
+/// transfer cancel registry).
+#[derive(Default)]
+struct Finds(Mutex<HashMap<String, Arc<AtomicBool>>>);
+
+/// Iterative glob match over `*` and `?`, case-insensitive.
+fn glob_match(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
+    let n: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
+    let (mut pi, mut ni) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut back = 0usize;
+    while ni < n.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == n[ni]) {
+            pi += 1;
+            ni += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            back = ni;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            back += 1;
+            ni = back;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FindItem {
+    path: String,
+    name: String,
+    is_dir: bool,
+    size: u64,
+    modified_ms: i64,
+}
+
+#[tauri::command]
+async fn remote_find(
+    app: tauri::AppHandle,
+    state: State<'_, Sessions>,
+    finds: State<'_, Finds>,
+    find_id: String,
+    id: String,
+    root: String,
+    pattern: String,
+    max_results: Option<u32>,
+) -> Result<(Vec<FindItem>, bool, u32), String> {
+    // (matches, truncated, directories_scanned)
+    let proto = proto_of(&state, &id).await?;
+    let limit = max_results.unwrap_or(2000) as usize;
+    let match_all = pattern.trim().is_empty();
+    let cancel = Arc::new(AtomicBool::new(false));
+    finds.0.lock().unwrap().insert(find_id.clone(), cancel.clone());
+
+    let mut out: Vec<FindItem> = Vec::new();
+    let mut queue: Vec<(PathBuf, u32)> = vec![(Path::new(&root).to_path_buf(), 0)];
+    let mut scanned = 0u32;
+    let mut truncated = false;
+    while let Some((dir, depth)) = queue.pop() {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            break; // cancelled: return what we have
+        }
+        if depth > 32 {
+            continue;
+        }
+        let entries = match proto.list(&dir).await {
+            Ok(e) => e,
+            Err(_) => continue, // unreadable dir: skip, keep walking
+        };
+        scanned += 1;
+        if scanned % 25 == 1 {
+            let _ = app.emit(
+                "find-progress",
+                serde_json::json!({ "findId": find_id, "scanned": scanned, "matched": out.len() }),
+            );
+        }
+        for e in entries {
+            if e.is_symlink {
+                continue;
+            }
+            if match_all || glob_match(&pattern, &e.name) {
+                let modified_ms = e
+                    .modified
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                out.push(FindItem {
+                    path: e.path.to_string_lossy().into_owned(),
+                    name: e.name.clone(),
+                    is_dir: e.is_dir,
+                    size: e.size,
+                    modified_ms,
+                });
+                if out.len() >= limit {
+                    truncated = true;
+                    break;
+                }
+            }
+            if e.is_dir {
+                queue.push((e.path.clone(), depth + 1));
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+    finds.0.lock().unwrap().remove(&find_id);
+    Ok((out, truncated, scanned))
+}
+
+#[tauri::command]
+fn find_cancel(finds: State<'_, Finds>, find_id: String) -> Result<(), String> {
+    if let Some(flag) = finds.0.lock().unwrap().get(&find_id) {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn stat_remote(
     state: State<'_, Sessions>,
@@ -895,4 +1027,35 @@ async fn upload(
     .await;
     transfers.0.lock().unwrap().remove(&transfer_id);
     result
+}
+
+
+#[cfg(test)]
+mod glob_tests {
+    use super::glob_match;
+
+    #[test]
+    fn exact_and_case() {
+        assert!(glob_match("readme.md", "README.MD"));
+        assert!(glob_match("readme", "readme.md") == false);
+    }
+
+    #[test]
+    fn question_mark() {
+        assert!(glob_match("a?.txt", "ab.txt"));
+        assert!(!glob_match("a?.txt", "abc.txt"));
+        assert!(!glob_match("a?.txt", "a.txt"));
+    }
+
+    #[test]
+    fn stars() {
+        assert!(glob_match("*.log", "server.log"));
+        assert!(glob_match("*.log", "a.b.log"));
+        assert!(!glob_match("*.log", "server.txt"));
+        assert!(glob_match("backup*", "backup-2026.tar.gz"));
+        assert!(glob_match("*2026*", "backup-2026.tar.gz"));
+        assert!(glob_match("*", "anything"));
+        assert!(glob_match("a*b*c", "axxbyyc"));
+        assert!(!glob_match("a*b*c", "axxcyyb"));
+    }
 }

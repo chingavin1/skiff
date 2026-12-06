@@ -155,8 +155,11 @@ server; drag a folder across panes.
    mid-flight transfers survive tab switches. Verified in mock mode: two
    sessions in separate tabs keep independent remote paths across
    switches; closing the last session tab resets to a fresh "New tab".
-4. Remote find: recursive walk with pattern match (SFTP/WebDAV), progress +
-   cancel; results open in a list pane with "reveal in tree".
+4. ✅ Remote find: recursive walk over the Proto trait (all four protocols),
+   case-insensitive glob (* and ?), progress events + a cancel registry
+   (mirrors transfers), 2000-result cap with truncation notice; results
+   panel with reveal-in-pane (navigates + selects). 3 glob unit tests;
+   verified end-to-end in mock mode (search, reveal, no-match).
 5. Directory comparison view: two remote dirs (or local/remote), diff by
    name/size/mtime, 1-way "make left like right" apply. (Read-only compare +
    explicit one-way apply — NOT two-way sync; fence respected.)
