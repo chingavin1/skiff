@@ -66,16 +66,27 @@ macro_rules! step {
 }
 
 async fn run_ops(host: &str, port: u16, user: &str, pass: &str, base: &str) -> Result<()> {
-    let mut probe = Probe { passed: 0, failed: 0 };
+    let mut probe = Probe {
+        passed: 0,
+        failed: 0,
+    };
 
     let config = russh::client::Config::default();
-    let session = step!(&mut probe, "ssh connect", russh::client::connect(Arc::new(config), (host, port), Client).await);
+    let session = step!(
+        &mut probe,
+        "ssh connect",
+        russh::client::connect(Arc::new(config), (host, port), Client).await
+    );
     let Some(mut session) = session else {
         probe.summarize();
         return Ok(());
     };
 
-    let auth = step!(&mut probe, "password auth (handshake)", session.authenticate_password(user, pass).await);
+    let auth = step!(
+        &mut probe,
+        "password auth (handshake)",
+        session.authenticate_password(user, pass).await
+    );
     let authed = match auth {
         Some(r) => r.success(),
         None => false,
@@ -83,25 +94,48 @@ async fn run_ops(host: &str, port: u16, user: &str, pass: &str, base: &str) -> R
     if authed {
         probe.ok("credentials accepted");
     } else {
-        probe.fail("credentials accepted", &anyhow::anyhow!("server rejected credentials"));
+        probe.fail(
+            "credentials accepted",
+            &anyhow::anyhow!("server rejected credentials"),
+        );
         probe.summarize();
         return Ok(());
     }
 
-    let channel = step!(&mut probe, "open session channel", session.channel_open_session().await);
+    let channel = step!(
+        &mut probe,
+        "open session channel",
+        session.channel_open_session().await
+    );
     let Some(channel) = channel else {
         probe.summarize();
         return Ok(());
     };
-    step!(&mut probe, "request sftp subsystem", channel.request_subsystem(true, "sftp").await);
-    let sftp = step!(&mut probe, "SftpSession::new", SftpSession::new(channel.into_stream()).await);
+    step!(
+        &mut probe,
+        "request sftp subsystem",
+        channel.request_subsystem(true, "sftp").await
+    );
+    let sftp = step!(
+        &mut probe,
+        "SftpSession::new",
+        SftpSession::new(channel.into_stream()).await
+    );
     let Some(sftp) = sftp else {
         probe.summarize();
         return Ok(());
     };
 
-    step!(&mut probe, "canonicalize('.')", sftp.canonicalize(".").await);
-    step!(&mut probe, "create_dir('skiff_probe')", sftp.create_dir(&format!("{base}/skiff_probe")).await);
+    step!(
+        &mut probe,
+        "canonicalize('.')",
+        sftp.canonicalize(".").await
+    );
+    step!(
+        &mut probe,
+        "create_dir('skiff_probe')",
+        sftp.create_dir(&format!("{base}/skiff_probe")).await
+    );
 
     const LEN: usize = 1024 * 1024;
     let payload: Vec<u8> = (0..LEN).map(|i| (i % 251) as u8).collect();
@@ -110,8 +144,11 @@ async fn run_ops(host: &str, port: u16, user: &str, pass: &str, base: &str) -> R
     let up = step!(
         &mut probe,
         "open probe.bin (create/truncate/write)",
-        sftp.open_with_flags(&format!("{base}/skiff_probe/probe.bin"), OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE)
-            .await
+        sftp.open_with_flags(
+            &format!("{base}/skiff_probe/probe.bin"),
+            OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
+        )
+        .await
     );
     if let Some(mut f) = up {
         let w = step!(&mut probe, "write 1 MiB", f.write_all(&payload).await);
@@ -124,7 +161,8 @@ async fn run_ops(host: &str, port: u16, user: &str, pass: &str, base: &str) -> R
     let down = step!(
         &mut probe,
         "open probe.bin (read)",
-        sftp.open_with_flags(&format!("{base}/skiff_probe/probe.bin"), OpenFlags::READ).await
+        sftp.open_with_flags(&format!("{base}/skiff_probe/probe.bin"), OpenFlags::READ)
+            .await
     );
     if let Some(mut f) = down {
         let mut buf = Vec::new();
@@ -142,7 +180,11 @@ async fn run_ops(host: &str, port: u16, user: &str, pass: &str, base: &str) -> R
     }
 
     // List
-    let rd = step!(&mut probe, "read_dir('skiff_probe')", sftp.read_dir(&format!("{base}/skiff_probe")).await);
+    let rd = step!(
+        &mut probe,
+        "read_dir('skiff_probe')",
+        sftp.read_dir(&format!("{base}/skiff_probe")).await
+    );
     if let Some(rd) = rd {
         let mut names = Vec::new();
         for entry in rd {
@@ -158,14 +200,32 @@ async fn run_ops(host: &str, port: u16, user: &str, pass: &str, base: &str) -> R
         }
     }
 
-    step!(&mut probe, "metadata(probe.bin)", sftp.metadata(&format!("{base}/skiff_probe/probe.bin")).await);
+    step!(
+        &mut probe,
+        "metadata(probe.bin)",
+        sftp.metadata(&format!("{base}/skiff_probe/probe.bin"))
+            .await
+    );
     step!(
         &mut probe,
         "rename",
-        sftp.rename(&format!("{base}/skiff_probe/probe.bin"), &format!("{base}/skiff_probe/renamed.bin")).await
+        sftp.rename(
+            &format!("{base}/skiff_probe/probe.bin"),
+            &format!("{base}/skiff_probe/renamed.bin")
+        )
+        .await
     );
-    step!(&mut probe, "remove_file", sftp.remove_file(&format!("{base}/skiff_probe/renamed.bin")).await);
-    step!(&mut probe, "remove_dir", sftp.remove_dir(&format!("{base}/skiff_probe")).await);
+    step!(
+        &mut probe,
+        "remove_file",
+        sftp.remove_file(&format!("{base}/skiff_probe/renamed.bin"))
+            .await
+    );
+    step!(
+        &mut probe,
+        "remove_dir",
+        sftp.remove_dir(&format!("{base}/skiff_probe")).await
+    );
 
     probe.summarize();
     Ok(())
@@ -199,7 +259,11 @@ async fn auth_selftest() -> Result<()> {
     impl russh::server::Handler for H {
         type Error = anyhow::Error;
 
-        async fn auth_publickey(&mut self, _user: &str, _key: VerifiedPublicKey<'_>) -> Result<Auth> {
+        async fn auth_publickey(
+            &mut self,
+            _user: &str,
+            _key: VerifiedPublicKey<'_>,
+        ) -> Result<Auth> {
             Ok(Auth::Accept)
         }
 
@@ -225,7 +289,9 @@ async fn auth_selftest() -> Result<()> {
     const PORT: u16 = 22222;
     let srv_task = tokio::spawn(async move {
         let mut srv = Srv;
-        let _ = srv.run_on_address(Arc::new(config), ("127.0.0.1", PORT)).await;
+        let _ = srv
+            .run_on_address(Arc::new(config), ("127.0.0.1", PORT))
+            .await;
     });
     tokio::time::sleep(std::time::Duration::from_millis(700)).await;
 

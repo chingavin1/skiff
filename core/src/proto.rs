@@ -57,7 +57,10 @@ pub struct TransferOpts {
 
 impl Default for TransferOpts {
     fn default() -> Self {
-        Self { resume: true, verify: false }
+        Self {
+            resume: true,
+            verify: false,
+        }
     }
 }
 

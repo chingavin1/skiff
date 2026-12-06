@@ -53,27 +53,52 @@ async fn full_round_trip() {
         .await
         .expect("download");
     assert_eq!(n2 as usize, payload.len(), "download byte count");
-    assert_eq!(std::fs::read(&local_dst).expect("read dst"), payload, "content");
+    assert_eq!(
+        std::fs::read(&local_dst).expect("read dst"),
+        payload,
+        "content"
+    );
 
     // Resume download: truncate to half, re-download the tail.
     let half = payload.len() / 2;
     {
         use std::io::{Seek, SeekFrom as IoSeekFrom, Write};
-        let mut f = std::fs::OpenOptions::new().write(true).open(&local_dst).unwrap();
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&local_dst)
+            .unwrap();
         f.set_len(half as u64).unwrap();
         f.seek(IoSeekFrom::Start(0)).unwrap();
         f.write_all(&payload[..half]).unwrap();
     }
     let n3 = proto
-        .download(&remote_file, &local_dst, &TransferOpts { resume: true, verify: false })
+        .download(
+            &remote_file,
+            &local_dst,
+            &TransferOpts {
+                resume: true,
+                verify: false,
+            },
+        )
         .await
         .expect("resume download");
-    assert_eq!(n3 as u64, (payload.len() - half) as u64, "resume byte count");
-    assert_eq!(std::fs::read(&local_dst).unwrap(), payload, "resumed content");
+    assert_eq!(
+        n3 as u64,
+        (payload.len() - half) as u64,
+        "resume byte count"
+    );
+    assert_eq!(
+        std::fs::read(&local_dst).unwrap(),
+        payload,
+        "resumed content"
+    );
 
     // Listing + stat.
     let entries = proto.list(&dir).await.expect("list");
-    assert!(entries.iter().any(|e| e.name == "probe.bin"), "list shows probe.bin");
+    assert!(
+        entries.iter().any(|e| e.name == "probe.bin"),
+        "list shows probe.bin"
+    );
     let st = proto.stat(&remote_file).await.expect("stat");
     assert_eq!(st.size, payload.len() as u64, "stat size");
     assert!(!st.is_dir, "stat not dir");
@@ -95,7 +120,10 @@ async fn not_found_maps() {
         return;
     };
     let proto = FtpProto::connect(&cfg).await.expect("connect");
-    let err = proto.stat(&PathBuf::from("definitely-missing-skiff")).await.unwrap_err();
+    let err = proto
+        .stat(&PathBuf::from("definitely-missing-skiff"))
+        .await
+        .unwrap_err();
     assert!(
         matches!(err, skiff_core::proto::ProtoError::NotFound(_)),
         "expected NotFound, got {err:?}"

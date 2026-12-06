@@ -51,7 +51,9 @@ fn path_str(p: &Path) -> String {
 
 /// Try POSIX listing format, then DOS; None when neither parses.
 fn parse_list_line(line: &str) -> Option<suppaftp::list::File> {
-    ListParser::parse_posix(line).ok().or_else(|| ListParser::parse_dos(line).ok())
+    ListParser::parse_posix(line)
+        .ok()
+        .or_else(|| ListParser::parse_dos(line).ok())
 }
 
 pub struct FtpProto {
@@ -174,12 +176,13 @@ impl Proto for FtpProto {
 
     async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64> {
         let mut ftp = self.ftp.lock().await;
-        ftp.transfer_type(FileType::Binary)
-            .await
-            .map_err(ftp_err)?;
+        ftp.transfer_type(FileType::Binary).await.map_err(ftp_err)?;
 
         let offset = if opts.resume {
-            tokio::fs::metadata(dest).await.map(|m| m.len()).unwrap_or(0)
+            tokio::fs::metadata(dest)
+                .await
+                .map(|m| m.len())
+                .unwrap_or(0)
         } else {
             0
         };
@@ -193,7 +196,9 @@ impl Proto for FtpProto {
 
         if offset > 0 {
             // REST primes the server to send the tail of the file.
-            ftp.resume_transfer(offset as usize).await.map_err(ftp_err)?;
+            ftp.resume_transfer(offset as usize)
+                .await
+                .map_err(ftp_err)?;
         }
         let mut stream = ftp
             .retr_as_stream(&path_str(remote))
@@ -210,9 +215,7 @@ impl Proto for FtpProto {
 
     async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64> {
         let mut ftp = self.ftp.lock().await;
-        ftp.transfer_type(FileType::Binary)
-            .await
-            .map_err(ftp_err)?;
+        ftp.transfer_type(FileType::Binary).await.map_err(ftp_err)?;
 
         let mut input = tokio::fs::File::open(src).await?;
         let local_size = input.metadata().await.map(|m| m.len()).unwrap_or(0);
@@ -229,7 +232,9 @@ impl Proto for FtpProto {
         if offset > 0 {
             input.seek(std::io::SeekFrom::Start(offset)).await?;
             // REST + STOR appends server-side (verified vs pyftpdlib).
-            ftp.resume_transfer(offset as usize).await.map_err(ftp_err)?;
+            ftp.resume_transfer(offset as usize)
+                .await
+                .map_err(ftp_err)?;
         }
         let n = ftp
             .put_file(&path_str(remote), &mut input)

@@ -8,7 +8,9 @@ use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, Tr
 pub struct WebdavProto;
 
 fn unimpl(op: &str) -> ProtoError {
-    ProtoError::Unsupported(format!("{op}: Webdav adapter lands in M1 (reqwest + hand-rolled PROPFIND/PUT)"))
+    ProtoError::Unsupported(format!(
+        "{op}: Webdav adapter lands in M1 (reqwest + hand-rolled PROPFIND/PUT)"
+    ))
 }
 
 #[async_trait]

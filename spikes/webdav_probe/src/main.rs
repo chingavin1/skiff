@@ -31,7 +31,12 @@ async fn main() -> Result<()> {
         } else {
             core_fail += 1;
         }
-        println!("{:<44} {:<4} {}", name, if ok { "PASS" } else { "FAIL" }, detail);
+        println!(
+            "{:<44} {:<4} {}",
+            name,
+            if ok { "PASS" } else { "FAIL" },
+            detail
+        );
     };
 
     // 1. OPTIONS
@@ -46,17 +51,28 @@ async fn main() -> Result<()> {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("-")
         .to_string();
-    core("OPTIONS / (WebDAV advertised)", r.status().is_success(), format!("status {} Dav: {dav}", r.status()));
+    core(
+        "OPTIONS / (WebDAV advertised)",
+        r.status().is_success(),
+        format!("status {} Dav: {dav}", r.status()),
+    );
 
     // 2. MKCOL root collection first: rclone does NOT auto-create parent
     //    collections on PUT (returns 409). M1 clients must MKCOL parents.
     let r = client
-        .request(reqwest::Method::from_bytes(b"MKCOL")?, format!("{base}/skiff-probe"))
+        .request(
+            reqwest::Method::from_bytes(b"MKCOL")?,
+            format!("{base}/skiff-probe"),
+        )
         .basic_auth(&user, Some(&pass))
         .send()
         .await?;
     let st = r.status();
-    core("MKCOL /skiff-probe (parent collection)", st.as_u16() == 201, format!("status {st}"));
+    core(
+        "MKCOL /skiff-probe (parent collection)",
+        st.as_u16() == 201,
+        format!("status {st}"),
+    );
 
     // 3. PUT create
     let r = client
@@ -66,7 +82,11 @@ async fn main() -> Result<()> {
         .send()
         .await?;
     let st = r.status();
-    core("PUT hello.txt", st.as_u16() == 201 || st.as_u16() == 204, format!("status {st}"));
+    core(
+        "PUT hello.txt",
+        st.as_u16() == 201 || st.as_u16() == 204,
+        format!("status {st}"),
+    );
 
     // 3. PROPFIND Depth: 1
     let propfind_body = concat!(
@@ -74,7 +94,10 @@ async fn main() -> Result<()> {
         r#"<d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>"#
     );
     let r = client
-        .request(reqwest::Method::from_bytes(b"PROPFIND")?, format!("{base}/skiff-probe/"))
+        .request(
+            reqwest::Method::from_bytes(b"PROPFIND")?,
+            format!("{base}/skiff-probe/"),
+        )
         .header("Depth", "1")
         .body(propfind_body.to_string())
         .basic_auth(&user, Some(&pass))
@@ -85,11 +108,18 @@ async fn main() -> Result<()> {
     core(
         "PROPFIND /skiff-probe/ Depth:1",
         st.as_u16() == 207 && text.contains("hello.txt"),
-        format!("status {st}, lists hello.txt: {}", text.contains("hello.txt")),
+        format!(
+            "status {st}, lists hello.txt: {}",
+            text.contains("hello.txt")
+        ),
     );
 
     // 4. GET full
-    let r = client.get(format!("{base}/skiff-probe/hello.txt")).basic_auth(&user, Some(&pass)).send().await?;
+    let r = client
+        .get(format!("{base}/skiff-probe/hello.txt"))
+        .basic_auth(&user, Some(&pass))
+        .send()
+        .await?;
     let get_status = r.status();
     let body = r.text().await.unwrap_or_default();
     let body_ok = body.trim() == "hello skiff webdav";
@@ -136,7 +166,11 @@ async fn main() -> Result<()> {
         .send()
         .await?;
     let put_status = r.status();
-    let r = client.get(format!("{base}/skiff-probe/resume.bin")).basic_auth(&user, Some(&pass)).send().await?;
+    let r = client
+        .get(format!("{base}/skiff-probe/resume.bin"))
+        .basic_auth(&user, Some(&pass))
+        .send()
+        .await?;
     let got = r.text().await.unwrap_or_default();
     println!(
         "     seed PUT -> {seed_status}; partial PUT (Content-Range bytes 10-19) -> {put_status}; file now {got:?}"
@@ -154,7 +188,10 @@ async fn main() -> Result<()> {
 
     // 7. MKCOL
     let r = client
-        .request(reqwest::Method::from_bytes(b"MKCOL")?, format!("{base}/skiff-probe/dir"))
+        .request(
+            reqwest::Method::from_bytes(b"MKCOL")?,
+            format!("{base}/skiff-probe/dir"),
+        )
         .basic_auth(&user, Some(&pass))
         .send()
         .await?;
@@ -168,9 +205,20 @@ async fn main() -> Result<()> {
         ("DELETE dir", "/skiff-probe/dir"),
         ("DELETE root", "/skiff-probe"),
     ] {
-        let r = client.request(reqwest::Method::from_bytes(b"DELETE")?, format!("{base}{path}")).basic_auth(&user, Some(&pass)).send().await?;
+        let r = client
+            .request(
+                reqwest::Method::from_bytes(b"DELETE")?,
+                format!("{base}{path}"),
+            )
+            .basic_auth(&user, Some(&pass))
+            .send()
+            .await?;
         let st = r.status();
-        core(name, st.as_u16() == 204 || st.as_u16() == 200, format!("status {st}"));
+        core(
+            name,
+            st.as_u16() == 204 || st.as_u16() == 200,
+            format!("status {st}"),
+        );
     }
 
     println!("\ncore ops: {core_ok} passed, {core_fail} failed");

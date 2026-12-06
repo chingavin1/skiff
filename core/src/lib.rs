@@ -14,9 +14,18 @@ mod tests {
 
     #[test]
     fn default_ports_sane() {
-        assert_eq!(session::SessionSpec::default_port(proto::ProtoKind::Ftp), 21);
-        assert_eq!(session::SessionSpec::default_port(proto::ProtoKind::Sftp), 22);
-        assert_eq!(session::SessionSpec::default_port(proto::ProtoKind::Smb), 445);
+        assert_eq!(
+            session::SessionSpec::default_port(proto::ProtoKind::Ftp),
+            21
+        );
+        assert_eq!(
+            session::SessionSpec::default_port(proto::ProtoKind::Sftp),
+            22
+        );
+        assert_eq!(
+            session::SessionSpec::default_port(proto::ProtoKind::Smb),
+            445
+        );
     }
 
     #[test]

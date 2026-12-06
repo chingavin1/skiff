@@ -142,9 +142,7 @@ impl SftpProto {
                 )));
             }
         } else {
-            return Err(ProtoError::Auth(
-                "no password or key configured".into(),
-            ));
+            return Err(ProtoError::Auth("no password or key configured".into()));
         }
 
         let channel = ssh
@@ -225,12 +223,10 @@ impl Proto for SftpProto {
         // Proto::remove is type-agnostic: try file, then directory.
         match session.remove_file(path_str(path)).await {
             Ok(_) => Ok(()),
-            Err(file_err) => {
-                session
-                    .remove_dir(path_str(path))
-                    .await
-                    .map_err(|_| sftp_err(file_err))
-            }
+            Err(file_err) => session
+                .remove_dir(path_str(path))
+                .await
+                .map_err(|_| sftp_err(file_err)),
         }
     }
 
