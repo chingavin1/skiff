@@ -8,7 +8,7 @@
   let activeId = $state(null);
   let connectOpen = $state(false);
   let connectErr = $state('');
-  let form = $state({ protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '' });
+  let form = $state({ protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', remember: true });
 
   let local = $state({ path: '', entries: [], sel: -1, loading: false });
   let remote = $state({ path: '', entries: [], sel: -1, loading: false });
@@ -22,6 +22,7 @@
   const active = $derived(sessions.find((s) => s.id === activeId) || null);
 
   let homeRoot = $state('');
+  let homeDir = $state('');
 
   function fmtSize(n) {
     if (n < 1024) return `${n} B`;
@@ -76,6 +77,16 @@
     if (local.path) await loadLocal(local.path);
   }
 
+  async function activateSession(id) {
+    activeId = id;
+    histLocal = [];
+    histRemote = [];
+    const home = homeDir || (homeDir = await invoke('home_dir'));
+    homeRoot = home;
+    await loadLocal(home);
+    await loadRemote('.');
+  }
+
   async function connect() {
     connectErr = '';
     const id = form.label.trim() || `${form.protocol}://${form.host}`;
@@ -90,20 +101,55 @@
           password: form.password || null,
           keyPath: form.keyPath.trim() || null,
         },
+        remember: form.remember,
       });
-      sessions = [...sessions, { id, kind: form.protocol.toUpperCase() }];
-      activeId = id;
       connectOpen = false;
-      form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '' };
-      histLocal = [];
-      histRemote = [];
-      const home = await invoke('home_dir');
-      homeRoot = home;
-      await loadLocal(home);
-      await loadRemote('.');
+      form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', remember: true };
+      await activateSession(id);
+      // Refresh the sidebar from disk (saved sessions live there).
+      sessions = (await invoke('list_sessions')).map((s) => ({ id: s.id, kind: s.protocol.toUpperCase() }));
       status = `Connected to ${id}`;
     } catch (e) {
       connectErr = String(e);
+    }
+  }
+
+  async function connectSaved(id) {
+    try {
+      await invoke('connect_saved_session', { id, password: null });
+    } catch (e) {
+      const msg = String(e);
+      if (/auth|password|login/i.test(msg)) {
+        const pw = window.prompt(`Password for ${id}:`, '');
+        if (pw === null) return;
+        try {
+          await invoke('connect_saved_session', { id, password: pw });
+        } catch (e2) {
+          status = String(e2);
+          return;
+        }
+      } else {
+        status = msg;
+        return;
+      }
+    }
+    await activateSession(id);
+    status = `Connected to ${id}`;
+  }
+
+  async function deleteSaved(id) {
+    if (!window.confirm(`Forget "${id}"? The saved connection and its keychain password will be deleted.`)) return;
+    try {
+      await invoke('delete_session', { id });
+      sessions = sessions.filter((s) => s.id !== id);
+      if (activeId === id) {
+        try { await invoke('disconnect_session', { id }); } catch { /* gone already */ }
+        activeId = null;
+        remote = { path: '', entries: [], sel: -1, loading: false };
+      }
+      status = `Forgot ${id}`;
+    } catch (e) {
+      status = String(e);
     }
   }
 
@@ -248,6 +294,19 @@
       p.then((fn) => fn());
     };
   });
+  $effect(() => {
+    // Restore saved sessions + cache the local home on launch.
+    invoke('list_sessions')
+      .then((list) => {
+        sessions = list.map((s) => ({ id: s.id, kind: s.protocol.toUpperCase() }));
+      })
+      .catch(() => {});
+    invoke('home_dir')
+      .then((h) => {
+        homeDir = h;
+      })
+      .catch(() => {});
+  });
 </script>
 
 <div class="window">
@@ -260,10 +319,11 @@
     <aside class="sidebar">
       <div class="side-h">Servers</div>
       {#each sessions as s (s.id)}
-        <div class="side-item" class:active={s.id === activeId} onclick={() => selectSession(s.id)}>
+        <div class="side-item" class:active={s.id === activeId} onclick={() => connectSaved(s.id)}>
           <span class="dot" style:background={s.kind === 'SFTP' ? '#28c840' : '#0a84ff'}></span>
           <span>{s.id}</span>
           <span class="kind">{s.kind}</span>
+          <button class="side-del" title="Forget this connection" onclick={(e) => { e.stopPropagation(); deleteSaved(s.id); }}>✕</button>
         </div>
       {/each}
       {#if !sessions.length}
@@ -397,6 +457,10 @@
       <label>SSH key path (SFTP, optional)
         <input type="text" bind:value={form.keyPath} placeholder="~/.ssh/id_ed25519" />
       </label>
+      <label class="remember">
+        <input type="checkbox" bind:checked={form.remember} />
+        Remember this connection (password goes to the OS keychain)
+      </label>
       {#if connectErr}
         <div class="modal-err">{connectErr}</div>
       {/if}
@@ -410,6 +474,16 @@
 
 <style>
   .spacer { flex: 1; }
+  .side-item { cursor: pointer; }
+  .side-del {
+    border: none; background: none; color: var(--muted-foreground, #888);
+    cursor: pointer; font-size: 11px; padding: 2px 5px; border-radius: 4px;
+    opacity: 0; font-family: inherit; flex: none;
+  }
+  .side-item:hover .side-del { opacity: 1; }
+  .side-del:hover { color: #ff5f57; background: var(--row-hover, rgba(255, 255, 255, 0.1)); }
+  .remember { display: flex; align-items: center; gap: 8px; }
+  .remember input { width: auto; margin: 0; flex: none; }
   .side-empty { color: var(--muted-foreground, #888); font-size: 12px; padding: 6px 14px; }
   .side-add {
     display: block; width: calc(100% - 20px); margin: 6px 10px; padding: 7px 10px;

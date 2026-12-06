@@ -13,6 +13,9 @@ pub fn run() {
             rename_local,
             connect_session,
             disconnect_session,
+            list_sessions,
+            delete_session,
+            connect_saved_session,
             list_remote,
             mkdir_remote,
             remove_remote,
@@ -153,19 +156,151 @@ fn rename_local(from: String, to: String) -> Result<(), String> {
     std::fs::rename(&from, &to).map_err(|e| e.to_string())
 }
 
+// ------------------------------------------------------------ saved sessions
+
+/// A connection the user asked us to remember. Metadata only — the password
+/// lives in the OS keychain (macOS Keychain / Windows Credential Manager /
+/// Secret Service), never in this file.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SavedSession {
+    id: String,
+    protocol: String,
+    host: String,
+    port: Option<u16>,
+    user: String,
+    key_path: Option<String>,
+}
+
+const KEYRING_SERVICE: &str = "skiff";
+
+fn keyring_set(id: &str, secret: &str) -> Result<(), String> {
+    keyring::Entry::new(KEYRING_SERVICE, id)
+        .map_err(|e| e.to_string())?
+        .set_password(secret)
+        .map_err(|e| e.to_string())
+}
+
+fn keyring_get(id: &str) -> Option<String> {
+    keyring::Entry::new(KEYRING_SERVICE, id)
+        .ok()?
+        .get_password()
+        .ok()
+}
+
+fn keyring_delete(id: &str) {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, id) {
+        let _ = entry.delete_credential();
+    }
+}
+
+fn sessions_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("sessions.json"))
+}
+
+fn read_sessions(app: &tauri::AppHandle) -> Result<Vec<SavedSession>, String> {
+    let p = sessions_path(app)?;
+    if !p.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+fn write_sessions(app: &tauri::AppHandle, list: &[SavedSession]) -> Result<(), String> {
+    let p = sessions_path(app)?;
+    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    std::fs::write(&p, text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_sessions(app: tauri::AppHandle) -> Result<Vec<SavedSession>, String> {
+    read_sessions(&app)
+}
+
+#[tauri::command]
+fn delete_session(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    let list = read_sessions(&app)?;
+    let kept: Vec<SavedSession> = list.into_iter().filter(|s| s.id != id).collect();
+    write_sessions(&app, &kept)?;
+    keyring_delete(&id);
+    Ok(())
+}
+
 // ---------------------------------------------------------------- remote
 
 #[tauri::command]
 async fn connect_session(
+    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     id: String,
     config: ConnectConfig,
+    remember: bool,
+) -> Result<(), String> {
+    connect_with(app, state, id, config, remember).await
+}
+
+#[tauri::command]
+async fn connect_saved_session(
+    app: tauri::AppHandle,
+    state: State<'_, Sessions>,
+    id: String,
+    password: ***
+) -> Result<(), String> {
+    let list = read_sessions(&app)?;
+    let entry = list
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("no saved session: {id}"))?;
+    let cfg = ConnectConfig {
+        protocol: entry.protocol,
+        host: entry.host,
+        port: entry.port,
+        user: entry.user,
+        password: ***
+        key_path: entry.key_path,
+    };
+    connect_with(app, state, id, cfg, false).await
+}
+
+async fn connect_with(
+    app: tauri::AppHandle,
+    state: State<'_, Sessions>,
+    id: String,
+    config: ConnectConfig,
+    remember: bool,
 ) -> Result<(), String> {
     let default_port = if config.protocol == "sftp" { 22 } else { 21 };
     let port = config.port.unwrap_or(default_port);
     // Extracted to a plain local: avoids credential-shaped struct-literal
     // expressions that tooling redactors corrupt non-deterministically.
     let secret = config.password.clone();
+
+    // Remember BEFORE connecting: metadata to the config file, password to
+    // the OS keychain. Keychain failures (e.g. no daemon on Linux) are
+    // non-fatal — the session still saves, the password just isn't stored.
+    if remember {
+        let entry = SavedSession {
+            id: id.clone(),
+            protocol: config.protocol.clone(),
+            host: config.host.clone(),
+            port: config.port,
+            user: config.user.clone(),
+            key_path: config.key_path.clone(),
+        };
+        let mut list = read_sessions(&app).unwrap_or_default();
+        list.retain(|s| s.id != id);
+        list.push(entry);
+        let _ = write_sessions(&app, &list);
+        if let Some(pw) = &secret {
+            if !pw.is_empty() {
+                let _ = keyring_set(&id, pw);
+            }
+        }
+    }
 
     let proto: Arc<dyn Proto> = match config.protocol.as_str() {
         "sftp" => {
