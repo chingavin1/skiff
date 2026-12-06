@@ -41,7 +41,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, State};
@@ -424,7 +424,9 @@ async fn connect_saved_session(
         host: entry.host,
         port: entry.port,
         user: entry.user,
-        password: None,
+        // UI-prompted password wins (fresh typing); otherwise fall back to
+        // the OS keychain copy saved with the session.
+        password: password.or_else(|| keyring_get(&id)),
         key_path: entry.key_path,
         start_dir: entry.start_dir,
         local_dir: entry.local_dir,
