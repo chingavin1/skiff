@@ -19,6 +19,12 @@ directory mount / VFS, multi-cloud storage backends.
 
 ## Milestones
 
+**Current status (2026-12-06):** M0 complete. M1 in progress — SFTP and FTP
+adapters live-green (russh key auth, suppaftp REST resume both directions),
+dual-pane UI wired to skiff-core; macOS RC building via GitHub Actions
+(private repo). Remaining for M1 exit: byte-level transfer progress,
+bookmarks/saved sessions, keychain storage.
+
 | Phase | Scope | Acceptance | Est. |
 |---|---|---|---|
 | **M0** | Spikes: SMB via smb-rs, WebDAV resume semantics, russh SFTP, Tauri macOS chrome | RESULTS.md documents pass/fail per risk; SMB fallback decided | 1–2 wks |
