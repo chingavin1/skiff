@@ -219,3 +219,25 @@ moves 0.1 → 0.2 cleanly.
 
 Total to 1.0 parity: ~10–11 weeks of focused work, assuming the SMB crate
 decision and cert procurement don't stall.
+
+---
+
+## Linux RPM build recipe (container, no macOS CI needed)
+
+The host lacks webkit2gtk dev libs and agent sudo, so Linux bundles are
+built in the `skiff-dev` podman container (root there, dnf works):
+
+```
+podman exec skiff-dev bash -c "dnf -y install webkit2gtk4.1-devel pkgconf-pkg-config nodejs"   # once
+podman exec skiff-dev bash -c "export CARGO_HOME=/work/.cargo-c CARGO_TARGET_DIR=/work/target-c \
+  && cd /work/app && npm run tauri build -- --bundles rpm"
+```
+
+Output: `target-c/release/bundle/rpm/Skiff-0.1.0-1.x86_64.rpm` (~7 MiB,
+installs `/usr/bin/skiff` + desktop file + icons). Runtime deps on the
+target host: `webkit2gtk4.1`, `gtk3` — `sudo dnf install ./Skiff-*.rpm`
+resolves both automatically. Verified 2026-12-07: release build 3m38s,
+RPM contents + requires checked with rpm -qpl/-qpR.
+
+macOS builds are paused per user instruction (Actions billing blocked);
+this recipe is the stopgap for testable artifacts.
