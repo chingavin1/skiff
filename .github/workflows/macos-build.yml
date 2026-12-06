@@ -1,0 +1,49 @@
+name: macOS RC build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x64
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build frontend
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build app (Tauri)
+        working-directory: app
+        run: npx tauri build --target ${{ matrix.target }} --bundles app,dmg
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          find app/src-tauri/target/${{ matrix.target }}/release/bundle -name "*.dmg" -exec cp {} out/ \;
+          ls -la out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skiff-0.1.0-macos-${{ matrix.arch }}
+          path: out/*.dmg
