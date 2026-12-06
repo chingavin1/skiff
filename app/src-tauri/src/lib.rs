@@ -79,6 +79,9 @@ struct ConnectConfig {
     key_path: Option<String>,
     start_dir: Option<String>,
     local_dir: Option<String>,
+    /// FTP only: use active mode (server connects back for data channels).
+    #[serde(default)]
+    active: bool,
 }
 
 #[derive(Serialize)]
@@ -456,6 +459,8 @@ async fn connect_saved_session(
         key_path: entry.key_path,
         start_dir: entry.start_dir,
         local_dir: entry.local_dir,
+        // Active-mode choice isn't persisted with saved sessions yet.
+        active: false,
     };
     connect_with(app, state, id, cfg, false).await
 }
@@ -542,6 +547,7 @@ async fn connect_with(
                 port,
                 user: config.user.clone(),
                 password: secret.unwrap_or_default(),
+                active: config.active,
             };
             Arc::new(FtpProto::connect(&cfg).await.map_err(|e| e.to_string())?)
         }

@@ -8,7 +8,7 @@
   let sessions = $state([]); // full SavedSession records from the backend
   let connectOpen = $state(false);
   let connectErr = $state('');
-  let form = $state({ protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true });
+  let form = $state({ protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
   let homeDir = $state('');
@@ -370,6 +370,7 @@
           keyPath: form.keyPath.trim() || null,
           startDir: form.startDir.trim() || null,
           localDir: form.localDir.trim() || null,
+          active: form.active,
         },
         remember: form.remember,
       });
@@ -379,7 +380,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     const sess = sessions.find((s) => s.id === id) || null;
     await openTabForSession(id, sess);
@@ -409,6 +410,7 @@
           keyPath: form.keyPath.trim() || null,
           startDir: form.startDir.trim() || null,
           localDir: form.localDir.trim() || null,
+          active: form.active,
         },
         remember: form.remember,
       });
@@ -417,7 +419,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     await openTabForSession(id, sessions.find((s) => s.id === id) || null);
     status = `Connected to ${id} (host key trusted)`;
@@ -1741,6 +1743,9 @@
       <label>SSH key path (SFTP, optional)
         <input type="text" bind:value={form.keyPath} placeholder="~/.ssh/id_ed25519" />
       </label>
+      {#if form.protocol === 'ftp' || form.protocol === 'ftps'}
+        <label class="actrow"><input type="checkbox" bind:checked={form.active} /> Active mode — the server connects back to us for data transfers</label>
+      {/if}
       <label>Start directory (remote, optional)
         <input type="text" bind:value={form.startDir} placeholder="/var/www" />
       </label>
@@ -1864,6 +1869,8 @@
     border: 1px solid var(--border, #444); border-radius: 8px; font: inherit; font-size: 13px;
   }
   .modal input[type="password"] { margin-bottom: 6px; }
+  .actrow { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .actrow input[type="checkbox"] { width: auto; margin: 0; flex: none; }
   .modal-p { font-size: 13px; line-height: 1.5; color: var(--muted-foreground, #bbb); margin: 0 0 10px; }
   .fp {
     display: block; font-size: 12px; padding: 8px 10px; margin: 8px 0;

@@ -9,6 +9,9 @@
 //! the shape suppaftp expects (and all FTP servers tolerate).
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use suppaftp::list::ListParser;
@@ -26,6 +29,9 @@ pub struct FtpConfig {
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// Active mode: the server connects back to us for data channels
+    /// (behind some NATs / firewalls where passive fails).
+    pub active: bool,
     pub password: String,
 }
 
@@ -58,21 +64,61 @@ fn parse_list_line(line: &str) -> Option<suppaftp::list::File> {
 }
 
 pub struct FtpProto {
-    ftp: Mutex<AsyncFtpStream>,
+    ftp: Arc<Mutex<AsyncFtpStream>>,
+    /// false once dropped — stops the keep-alive task.
+    keepalive: Arc<AtomicBool>,
+}
+
+/// Bare IPv6 literals need brackets for `ToSocketAddrs` ("[::1]:21").
+/// Hostnames never contain ':', and already-bracketed literals pass through.
+fn normalize_host(host: &str) -> String {
+    if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    }
 }
 
 impl FtpProto {
     /// Connect and log in.
     pub async fn connect(cfg: &FtpConfig) -> Result<Self> {
-        let mut ftp = AsyncFtpStream::connect((cfg.host.as_str(), cfg.port))
+        let host = normalize_host(&cfg.host);
+        let ftp = AsyncFtpStream::connect((host.as_str(), cfg.port))
             .await
             .map_err(ftp_err)?;
+        // Active mode: suppaftp's default peer check (ControlPeer) rejects
+        // data connections from anything but the control server — anti-bounce.
+        let ftp = if cfg.active {
+            ftp.active_mode(Duration::from_secs(60))
+        } else {
+            ftp
+        };
+        let mut ftp = ftp;
         ftp.login(cfg.user.clone(), cfg.password.clone())
             .await
             .map_err(ftp_err)?;
-        Ok(Self {
-            ftp: Mutex::new(ftp),
-        })
+        let ftp = Arc::new(Mutex::new(ftp));
+        // Keep-alive: NOOP every 30s so idle servers don't drop the control
+        // connection. The same mutex serializes it with real operations; a
+        // failed NOOP is harmless — genuine errors surface on the next op.
+        let stop = Arc::new(AtomicBool::new(true));
+        let (ftp2, stop2) = (Arc::clone(&ftp), Arc::clone(&stop));
+        tokio::spawn(async move {
+            while stop2.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                if !stop2.load(Ordering::Relaxed) {
+                    break;
+                }
+                let _ = ftp2.lock().await.noop().await;
+            }
+        });
+        Ok(Self { ftp, keepalive: stop })
+    }
+}
+
+impl Drop for FtpProto {
+    fn drop(&mut self) {
+        self.keepalive.store(false, Ordering::Relaxed);
     }
 }
 
@@ -269,5 +315,21 @@ impl Proto for FtpProto {
             .map_err(ftp_err)?;
         let _ = ftp.resume_transfer(0).await;
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_host;
+
+    #[test]
+    fn host_normalization() {
+        // Bare IPv6 literals get brackets; hostnames and bracketed literals pass through.
+        assert_eq!(normalize_host("::1"), "[::1]");
+        assert_eq!(normalize_host("2001:db8::1"), "[2001:db8::1]");
+        assert_eq!(normalize_host("[::1]"), "[::1]");
+        assert_eq!(normalize_host("[2001:db8::1]:21"), "[2001:db8::1]:21");
+        assert_eq!(normalize_host("example.com"), "example.com");
+        assert_eq!(normalize_host("192.168.1.10"), "192.168.1.10");
     }
 }

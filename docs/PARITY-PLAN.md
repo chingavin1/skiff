@@ -131,7 +131,7 @@ Acceptance: move a 5 GB tree SFTP both ways with parallel jobs, pause one,
 cancel another, resume the queue after restart; FTPS to a pyftpdlib-TLS
 server; drag a folder across panes.
 
-### M2 — protocol parity + power navigation (~3 weeks)
+### M2 — protocol parity + power navigation (~3 weeks) — ✅ COMPLETE
 1. ✅ WebDAV adapter (reqwest; PROPFIND listing, PUT/GET, MKCOL, MOVE,
    Range resume on download; upload resume stays whole-file PUT — documented.
    Landed with 6 live tests against ephemeral rclone; also fixed the transfer
@@ -196,7 +196,14 @@ server; drag a folder across panes.
    excluded; "unchanged" rows are muted. Apply button counts real changes
    only, then reloads the pane. Frontend-only (reuses rename_local /
    rename_remote). Mock-verified: regex preview, numbering, apply count.
-9. Active mode + IPv6 for FTP; connection keep-alive.
+9. ✅ FTP active mode + IPv6 + keep-alive: connect-dialog "Active mode"
+   checkbox (FTP/FTPS only) → FtpConfig.active → suppaftp active_mode()
+   (secure ControlPeer default kept — anti-bounce). IPv6: bare literals get
+   brackets for ToSocketAddrs (normalize_host, unit-tested). Keep-alive:
+   NOOP every 30s on a spawned task sharing the control mutex, stopped via
+   Drop flag. LIVE-VERIFIED: active_mode_round_trip passes against real
+   pyftpdlib (ftp_live 3/3). Note: the active-mode choice isn't persisted
+   with saved sessions yet (reconnects default to passive).
 Acceptance: all four protocol families browse/copy/move/delete/rename at
 parity in one build; compare-view resolves a 1000-file drift in < 5 s.
 

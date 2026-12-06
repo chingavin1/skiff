@@ -21,6 +21,7 @@ fn cfg_from_env() -> Option<FtpConfig> {
         port,
         user: "anonymous".into(),
         password: "***".into(), // any string; pyftpdlib skips the check for anonymous
+        active: false,
     })
 }
 
@@ -128,4 +129,41 @@ async fn not_found_maps() {
         matches!(err, skiff_core::proto::ProtoError::NotFound(_)),
         "expected NotFound, got {err:?}"
     );
+}
+
+/// Active-mode round trip: the server connects back to us for data channels.
+/// Run against the same env-gated server as full_round_trip.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn active_mode_round_trip() {
+    let Some(mut cfg) = cfg_from_env() else {
+        eprintln!("skipping: set SKIFF_FTP_HOST to run");
+        return;
+    };
+    cfg.active = true;
+    let proto = FtpProto::connect(&cfg).await.expect("connect (active mode)");
+
+    let dir = PathBuf::from("skiff_ftp_live");
+    let _ = proto.mkdir(&dir).await; // idempotent
+
+    // A small upload + download through the active data channel.
+    let remote_file = dir.join("active-probe.bin");
+    let payload: Vec<u8> = (0..(64 * 1024)).map(|i| (i % 251) as u8).collect();
+    let local_src = std::env::temp_dir().join("skiff-ftp-active-src.bin");
+    std::fs::write(&local_src, &payload).expect("write src");
+    let n = proto
+        .upload(&local_src, &remote_file, &TransferOpts::default())
+        .await
+        .expect("upload over active mode");
+    assert_eq!(n as usize, payload.len());
+
+    let local_dst = std::env::temp_dir().join("skiff-ftp-active-dst.bin");
+    let _ = std::fs::remove_file(&local_dst);
+    let n2 = proto
+        .download(&remote_file, &local_dst, &TransferOpts::default())
+        .await
+        .expect("download over active mode");
+    assert_eq!(n2 as usize, payload.len());
+    assert_eq!(std::fs::read(&local_dst).expect("read dst"), payload);
+
+    let _ = proto.remove(&remote_file).await;
 }
