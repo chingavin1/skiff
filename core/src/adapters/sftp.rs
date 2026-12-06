@@ -24,6 +24,30 @@ use tokio::sync::Mutex;
 use crate::count_io::{CountingReader, CountingWriter};
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
 
+/// How server host keys are verified.
+#[derive(Clone)]
+pub enum HostKeyMode {
+    /// Trust any key (live tests; pre-prompt bootstrap).
+    AcceptAny,
+    /// Verify against an expected fingerprint. Unknown keys are rejected and
+    /// the observed fingerprint recorded in `captured` so the UI can prompt.
+    Check {
+        expected: Option<String>,
+        captured: Arc<std::sync::Mutex<Option<String>>>,
+    },
+}
+
+impl std::fmt::Debug for HostKeyMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HostKeyMode::AcceptAny => f.write_str("AcceptAny"),
+            HostKeyMode::Check { expected, .. } => {
+                f.debug_struct("Check").field("expected", expected).finish()
+            }
+        }
+    }
+}
+
 /// How to reach and authenticate to an SFTP server.
 #[derive(Debug, Clone)]
 pub struct SftpConfig {
@@ -34,13 +58,12 @@ pub struct SftpConfig {
     /// Private key file (OpenSSH/PEM, ed25519 or rsa) with optional passphrase.
     pub key_path: Option<PathBuf>,
     pub key_passphrase: Option<String>,
-    /// Accept any server host key (TOFU). M1 default; replaced by a
-    /// known_hosts store + UI prompt afterwards.
-    pub accept_any_host_key: bool,
+    /// Host-key verification policy (known_hosts store + UI prompt).
+    pub host_key: HostKeyMode,
 }
 
 struct HostKeyHandler {
-    accept: bool,
+    mode: HostKeyMode,
 }
 
 impl ClientHandler for HostKeyHandler {
@@ -48,9 +71,19 @@ impl ClientHandler for HostKeyHandler {
 
     async fn check_server_key(
         &mut self,
-        _key: &PublicKeyOrCertificate,
+        key: &PublicKeyOrCertificate,
     ) -> std::result::Result<bool, ProtoError> {
-        Ok(self.accept)
+        let fp = key
+            .public_key()
+            .fingerprint(russh::keys::HashAlg::Sha256)
+            .to_string();
+        match &self.mode {
+            HostKeyMode::AcceptAny => Ok(true),
+            HostKeyMode::Check { expected, captured } => {
+                *captured.lock().unwrap() = Some(fp.clone());
+                Ok(expected.as_deref() == Some(fp.as_str()))
+            }
+        }
     }
 }
 
@@ -109,7 +142,7 @@ impl SftpProto {
             Arc::new(russh::client::Config::default()),
             (cfg.host.as_str(), cfg.port),
             HostKeyHandler {
-                accept: cfg.accept_any_host_key,
+                mode: cfg.host_key.clone(),
             },
         )
         .await
@@ -245,7 +278,7 @@ impl Proto for SftpProto {
         remote: &Path,
         dest: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) + Send),
+        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
     ) -> Result<u64> {
         let session = self.session.lock().await;
         let mut src = session
@@ -288,7 +321,7 @@ impl Proto for SftpProto {
         src: &Path,
         remote: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) + Send),
+        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
     ) -> Result<u64> {
         let session = self.session.lock().await;
         let mut input = tokio::fs::File::open(src).await?;

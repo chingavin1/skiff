@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use skiff_core::adapters::sftp::{SftpConfig, SftpProto};
+use skiff_core::adapters::sftp::{HostKeyMode, SftpConfig, SftpProto};
 use skiff_core::proto::{Proto, TransferOpts};
 
 /// Fixed location shared with spikes/run_sftp_live.sh (see header).
@@ -33,7 +33,7 @@ fn cfg_from_env() -> Option<SftpConfig> {
         password: None,
         key_path: Some(key_path),
         key_passphrase: None,
-        accept_any_host_key: true,
+        host_key: HostKeyMode::AcceptAny,
     })
 }
 

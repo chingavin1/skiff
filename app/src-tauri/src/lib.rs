@@ -5,23 +5,33 @@
 pub fn run() {
     tauri::Builder::default()
         .manage(Sessions::default())
+        .manage(Transfers::default())
         .invoke_handler(tauri::generate_handler![
             home_dir,
             list_local,
+            walk_local,
+            local_exists,
+            copy_local,
             mkdir_local,
             remove_local,
             rename_local,
+            temp_dir,
             connect_session,
             disconnect_session,
             list_sessions,
             delete_session,
             connect_saved_session,
+            trust_host_key,
             list_remote,
             mkdir_remote,
             remove_remote,
             rename_remote,
+            walk_remote,
+            stat_remote,
             download,
             upload,
+            cancel_transfer,
+            save_log,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Skiff");
@@ -29,6 +39,7 @@ pub fn run() {
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -36,13 +47,17 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, State};
 
 use skiff_core::adapters::ftp::{FtpConfig, FtpProto};
-use skiff_core::adapters::sftp::{SftpConfig, SftpProto};
-use skiff_core::proto::{Entry, Proto, TransferOpts};
+use skiff_core::adapters::sftp::{HostKeyMode, SftpConfig, SftpProto};
+use skiff_core::proto::{Entry, Proto, ProtoError, TransferOpts};
 
 // ---------------------------------------------------------------- sessions
 
 #[derive(Default)]
 struct Sessions(Mutex<HashMap<String, Arc<dyn Proto>>>);
+
+/// In-flight transfer cancel flags, keyed by the UI-assigned transfer id.
+#[derive(Default)]
+struct Transfers(Mutex<HashMap<String, Arc<AtomicBool>>>);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +68,8 @@ struct ConnectConfig {
     user: String,
     password: Option<String>,
     key_path: Option<String>,
+    start_dir: Option<String>,
+    local_dir: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -63,6 +80,15 @@ struct EntryDto {
     is_dir: bool,
     size: u64,
     modified_ms: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WalkItem {
+    path: String,
+    name: String,
+    is_dir: bool,
+    size: u64,
 }
 
 fn to_dto(e: &Entry) -> EntryDto {
@@ -97,6 +123,16 @@ async fn proto_of(state: &Sessions, id: &str) -> Result<Arc<dyn Proto>, String> 
         .get(id)
         .cloned()
         .ok_or_else(|| format!("no such session: {id}"))
+}
+
+/// Map a transfer failure; cancelled transfers get a stable marker string.
+fn map_transfer_err(e: ProtoError) -> String {
+    match e {
+        ProtoError::Io(e2) if e2.kind() == std::io::ErrorKind::Interrupted => {
+            "transfer cancelled".to_string()
+        }
+        other => other.to_string(),
+    }
 }
 
 // ---------------------------------------------------------------- local FS
@@ -135,17 +171,74 @@ fn list_local(path: String) -> Result<Vec<EntryDto>, String> {
     Ok(out)
 }
 
+/// Recursive walk for folder transfers. Symlinked dirs are never followed
+/// (loop safety); limits keep huge trees from freezing the UI thread.
+#[tauri::command]
+fn walk_local(root: String, max_items: Option<u32>) -> Result<Vec<WalkItem>, String> {
+    let limit = max_items.unwrap_or(5000) as usize;
+    let mut out = Vec::new();
+    let mut queue: Vec<(PathBuf, u32)> = vec![(PathBuf::from(&root), 0)];
+    while let Some((dir, depth)) = queue.pop() {
+        if depth > 32 || out.len() >= limit {
+            break;
+        }
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(_) => continue,
+        };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let Ok(md) = e.symlink_metadata() else {
+                continue;
+            };
+            let is_dir = md.is_dir();
+            let is_link = md.file_type().is_symlink();
+            out.push(WalkItem {
+                path: e.path().to_string_lossy().into_owned(),
+                name: e.file_name().to_string_lossy().into_owned(),
+                is_dir,
+                size: if is_link { 0 } else { md.len() },
+            });
+            if is_dir && !is_link {
+                queue.push((e.path(), depth + 1));
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn local_exists(path: String) -> bool {
+    Path::new(&path).exists()
+}
+
+#[tauri::command]
+async fn copy_local(from: String, to: String) -> Result<(), String> {
+    if let Some(parent) = Path::new(&to).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    tokio::fs::copy(&from, &to)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 fn mkdir_local(path: String) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn remove_local(path: String) -> Result<(), String> {
+fn remove_local(path: String, recursive: Option<bool>) -> Result<(), String> {
     let p = Path::new(&path);
     let md = std::fs::symlink_metadata(p).map_err(|e| e.to_string())?;
     if md.is_dir() {
-        std::fs::remove_dir(p).map_err(|e| e.to_string())
+        if recursive.unwrap_or(false) {
+            std::fs::remove_dir_all(p).map_err(|e| e.to_string())
+        } else {
+            std::fs::remove_dir(p).map_err(|e| e.to_string())
+        }
     } else {
         std::fs::remove_file(p).map_err(|e| e.to_string())
     }
@@ -154,6 +247,26 @@ fn remove_local(path: String) -> Result<(), String> {
 #[tauri::command]
 fn rename_local(from: String, to: String) -> Result<(), String> {
     std::fs::rename(&from, &to).map_err(|e| e.to_string())
+}
+
+/// Scratch space for remote-to-remote copies (download here, upload, delete).
+#[tauri::command]
+fn temp_dir(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let t = dir.join("temp");
+    std::fs::create_dir_all(&t).map_err(|e| e.to_string())?;
+    Ok(t.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn save_log(app: tauri::AppHandle, contents: String) -> Result<String, String> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let p = dir.join("transfer-log.txt");
+    std::fs::write(&p, contents).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
 }
 
 // ------------------------------------------------------------ saved sessions
@@ -170,6 +283,10 @@ struct SavedSession {
     port: Option<u16>,
     user: String,
     key_path: Option<String>,
+    #[serde(default)]
+    start_dir: Option<String>,
+    #[serde(default)]
+    local_dir: Option<String>,
 }
 
 const KEYRING_SERVICE: &str = "skiff";
@@ -230,6 +347,46 @@ fn delete_session(app: tauri::AppHandle, id: String) -> Result<(), String> {
     Ok(())
 }
 
+// -------------------------------------------------------------- host keys
+
+fn known_hosts_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("known_hosts"))
+}
+
+fn read_host_key(app: &tauri::AppHandle, host: &str, port: u16) -> Option<String> {
+    let p = known_hosts_path(app).ok()?;
+    let text = std::fs::read_to_string(p).ok()?;
+    for line in text.lines() {
+        let mut it = line.split_whitespace();
+        if let (Some(h), Some(pt), Some(fp)) = (it.next(), it.next(), it.next()) {
+            if h == host && pt == port.to_string() {
+                return Some(fp.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn trust_host_key(
+    app: tauri::AppHandle,
+    host: String,
+    port: u16,
+    fingerprint: String,
+) -> Result<(), String> {
+    use std::io::Write;
+    let p = known_hosts_path(&app)?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+        .map_err(|e| e.to_string())?;
+    writeln!(f, "{host} {port} {fingerprint}").map_err(|e| e.to_string())
+}
+
 // ---------------------------------------------------------------- remote
 
 #[tauri::command]
@@ -262,6 +419,8 @@ async fn connect_saved_session(
         user: entry.user,
         password: None,
         key_path: entry.key_path,
+        start_dir: entry.start_dir,
+        local_dir: entry.local_dir,
     };
     connect_with(app, state, id, cfg, false).await
 }
@@ -290,6 +449,8 @@ async fn connect_with(
             port: config.port,
             user: config.user.clone(),
             key_path: config.key_path.clone(),
+            start_dir: config.start_dir.clone(),
+            local_dir: config.local_dir.clone(),
         };
         let mut list = read_sessions(&app).unwrap_or_default();
         list.retain(|s| s.id != id);
@@ -304,6 +465,8 @@ async fn connect_with(
 
     let proto: Arc<dyn Proto> = match config.protocol.as_str() {
         "sftp" => {
+            let captured = Arc::new(Mutex::new(None));
+            let expected = read_host_key(&app, &config.host, port);
             let cfg = SftpConfig {
                 host: config.host.clone(),
                 port,
@@ -311,10 +474,26 @@ async fn connect_with(
                 password: secret,
                 key_path: config.key_path.as_deref().map(PathBuf::from),
                 key_passphrase: None,
-                // RC: trust-on-first-use. known_hosts store lands after RC.
-                accept_any_host_key: true,
+                host_key: HostKeyMode::Check {
+                    expected,
+                    captured: captured.clone(),
+                },
             };
-            Arc::new(SftpProto::connect(&cfg).await.map_err(|e| e.to_string())?)
+            match SftpProto::connect(&cfg).await {
+                Ok(p) => Arc::new(p),
+                Err(e) => {
+                    let got = captured.lock().unwrap().clone();
+                    match (&expected, got) {
+                        (Some(want), Some(got_fp)) if want != &got_fp => {
+                            return Err(format!("HOSTKEY_MISMATCH expected {want} got {got_fp}"));
+                        }
+                        (None, Some(fp)) => {
+                            return Err(format!("HOSTKEY_UNKNOWN {fp}"));
+                        }
+                        _ => return Err(e.to_string()),
+                    }
+                }
+            }
         }
         "ftp" => {
             let cfg = FtpConfig {
@@ -361,13 +540,60 @@ async fn mkdir_remote(state: State<'_, Sessions>, id: String, path: String) -> R
         .map_err(|e| e.to_string())
 }
 
+/// Create every missing ancestor directory on the remote (best-effort).
+async fn ensure_remote_dirs(proto: &Arc<dyn Proto>, path: &Path) {
+    let mut cur = PathBuf::new();
+    if let Some(parent) = path.parent() {
+        for comp in parent.components() {
+            cur.push(comp.as_os_str());
+            let _ = proto.mkdir(&cur).await; // ignore already-exists
+        }
+    }
+}
+
 #[tauri::command]
-async fn remove_remote(state: State<'_, Sessions>, id: String, path: String) -> Result<(), String> {
+async fn remove_remote(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+    recursive: Option<bool>,
+) -> Result<(), String> {
     let proto = proto_of(&state, &id).await?;
-    proto
-        .remove(Path::new(&path))
-        .await
-        .map_err(|e| e.to_string())
+    let p = Path::new(&path);
+    if !recursive.unwrap_or(false) {
+        return proto.remove(p).await.map_err(|e| e.to_string());
+    }
+    // Recursive: collect the tree, delete files, then directories deepest-first.
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut dirs: Vec<PathBuf> = vec![p.to_path_buf()];
+    let mut queue = vec![p.to_path_buf()];
+    while let Some(d) = queue.pop() {
+        if let Ok(entries) = proto.list(&d).await {
+            for e in entries {
+                if e.is_dir {
+                    dirs.push(e.path.clone());
+                    queue.push(e.path.clone());
+                } else {
+                    files.push(e.path.clone());
+                }
+            }
+        }
+    }
+    let mut failures = 0;
+    for f in &files {
+        if proto.remove(f).await.is_err() {
+            failures += 1;
+        }
+    }
+    for d in dirs.iter().rev() {
+        if proto.remove(d).await.is_err() {
+            failures += 1;
+        }
+    }
+    if failures > 0 {
+        return Err(format!("{failures} item(s) could not be removed"));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -385,33 +611,102 @@ async fn rename_remote(
 }
 
 #[tauri::command]
-async fn download(
-    app: tauri::AppHandle,
+async fn walk_remote(
     state: State<'_, Sessions>,
     id: String,
-    remote: String,
-    local: String,
-) -> Result<u64, String> {
+    root: String,
+    max_items: Option<u32>,
+) -> Result<Vec<WalkItem>, String> {
     let proto = proto_of(&state, &id).await?;
+    let limit = max_items.unwrap_or(5000) as usize;
+    let mut out = Vec::new();
+    let mut queue: Vec<(PathBuf, u32)> = vec![(Path::new(&root).to_path_buf(), 0)];
+    while let Some((dir, depth)) = queue.pop() {
+        if depth > 32 || out.len() >= limit {
+            break;
+        }
+        let entries = match proto.list(&dir).await {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        for e in entries {
+            if e.is_symlink {
+                continue; // loop safety + unreliable stats over some protocols
+            }
+            out.push(WalkItem {
+                path: e.path.to_string_lossy().into_owned(),
+                name: e.name.clone(),
+                is_dir: e.is_dir,
+                size: e.size,
+            });
+            if e.is_dir {
+                queue.push((e.path.clone(), depth + 1));
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn stat_remote(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+) -> Result<Option<EntryDto>, String> {
+    let proto = proto_of(&state, &id).await?;
+    match proto.stat(Path::new(&path)).await {
+        Ok(e) => Ok(Some(to_dto(&e))),
+        Err(ProtoError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+// -------------------------------------------------------------- transfers
+
+#[tauri::command]
+fn cancel_transfer(transfers: State<'_, Transfers>, transfer_id: String) -> Result<(), String> {
+    if let Some(flag) = transfers.0.lock().unwrap().get(&transfer_id) {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+async fn download_inner(
+    app: &tauri::AppHandle,
+    state: &Sessions,
+    id: &str,
+    remote: &str,
+    local: &str,
+    resume: bool,
+    flag: &Arc<AtomicBool>,
+) -> Result<u64, String> {
+    let proto = proto_of(state, id).await?;
+    if let Some(parent) = Path::new(local).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     let total = proto
-        .stat(Path::new(&remote))
+        .stat(Path::new(remote))
         .await
         .map(|e| e.size)
         .unwrap_or(0);
-    let name = Path::new(&remote)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| remote.clone());
-    let transferred = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    // Full source path as the event label: folder transfers carry duplicate
+    // file names, so the UI matches on the path, not the basename.
+    let transferred = Arc::new(AtomicU64::new(0));
     let acc = transferred.clone();
     let emitter = app.clone();
-    let label = name.clone();
+    let label = remote.to_string();
     proto
         .download_progress(
-            Path::new(&remote),
-            Path::new(&local),
-            &TransferOpts::default(),
+            Path::new(remote),
+            Path::new(local),
+            &TransferOpts {
+                resume,
+                verify: false,
+            },
             &mut move |n: u64| {
+                if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    return false;
+                }
                 let bytes = acc.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
                 // Throttle: emit at most once per 256 KiB crossed.
                 if bytes % (256 * 1024) < n || bytes == total {
@@ -420,36 +715,72 @@ async fn download(
                         serde_json::json!({ "name": label, "dir": "down", "bytes": bytes, "total": total }),
                     );
                 }
+                true
             },
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(map_transfer_err)
 }
 
 #[tauri::command]
-async fn upload(
+async fn download(
     app: tauri::AppHandle,
     state: State<'_, Sessions>,
+    transfers: State<'_, Transfers>,
     id: String,
-    local: String,
     remote: String,
+    local: String,
+    transfer_id: String,
+    resume: Option<bool>,
 ) -> Result<u64, String> {
-    let proto = proto_of(&state, &id).await?;
-    let total = std::fs::metadata(&local).map(|m| m.len()).unwrap_or(0);
-    let name = Path::new(&local)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| local.clone());
-    let transferred = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let flag = Arc::new(AtomicBool::new(false));
+    transfers
+        .0
+        .lock()
+        .unwrap()
+        .insert(transfer_id.clone(), flag.clone());
+    let result = download_inner(
+        &app,
+        &state,
+        &id,
+        &remote,
+        &local,
+        resume.unwrap_or(true),
+        &flag,
+    )
+    .await;
+    transfers.0.lock().unwrap().remove(&transfer_id);
+    result
+}
+
+async fn upload_inner(
+    app: &tauri::AppHandle,
+    state: &Sessions,
+    id: &str,
+    local: &str,
+    remote: &str,
+    resume: bool,
+    flag: &Arc<AtomicBool>,
+) -> Result<u64, String> {
+    let proto = proto_of(state, id).await?;
+    ensure_remote_dirs(&proto, Path::new(remote)).await;
+    let total = std::fs::metadata(local).map(|m| m.len()).unwrap_or(0);
+    let transferred = Arc::new(AtomicU64::new(0));
     let acc = transferred.clone();
     let emitter = app.clone();
-    let label = name.clone();
+    let label = local.to_string();
     proto
         .upload_progress(
-            Path::new(&local),
-            Path::new(&remote),
-            &TransferOpts::default(),
+            Path::new(local),
+            Path::new(remote),
+            &TransferOpts {
+                resume,
+                verify: false,
+            },
             &mut move |n: u64| {
+                if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    return false;
+                }
                 let bytes = acc.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
                 if bytes % (256 * 1024) < n || bytes == total {
                     let _ = emitter.emit(
@@ -457,8 +788,40 @@ async fn upload(
                         serde_json::json!({ "name": label, "dir": "up", "bytes": bytes, "total": total }),
                     );
                 }
+                true
             },
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(map_transfer_err)
+}
+
+#[tauri::command]
+async fn upload(
+    app: tauri::AppHandle,
+    state: State<'_, Sessions>,
+    transfers: State<'_, Transfers>,
+    id: String,
+    local: String,
+    remote: String,
+    transfer_id: String,
+    resume: Option<bool>,
+) -> Result<u64, String> {
+    let flag = Arc::new(AtomicBool::new(false));
+    transfers
+        .0
+        .lock()
+        .unwrap()
+        .insert(transfer_id.clone(), flag.clone());
+    let result = upload_inner(
+        &app,
+        &state,
+        &id,
+        &local,
+        &remote,
+        resume.unwrap_or(true),
+        &flag,
+    )
+    .await;
+    transfers.0.lock().unwrap().remove(&transfer_id);
+    result
 }

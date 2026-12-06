@@ -180,7 +180,7 @@ impl Proto for FtpProto {
         remote: &Path,
         dest: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) + Send),
+        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
     ) -> Result<u64> {
         let mut ftp = self.ftp.lock().await;
         ftp.transfer_type(FileType::Binary).await.map_err(ftp_err)?;
@@ -226,7 +226,7 @@ impl Proto for FtpProto {
         src: &Path,
         remote: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) + Send),
+        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
     ) -> Result<u64> {
         let mut ftp = self.ftp.lock().await;
         ftp.transfer_type(FileType::Binary).await.map_err(ftp_err)?;

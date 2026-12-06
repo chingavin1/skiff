@@ -107,7 +107,7 @@ pub trait Proto: Send + Sync {
         remote: &Path,
         dest: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) + Send),
+        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
     ) -> Result<u64>;
 
     /// Upload local `src` to `remote`, reporting progress through `on_bytes`.
@@ -116,17 +116,17 @@ pub trait Proto: Send + Sync {
         src: &Path,
         remote: &Path,
         opts: &TransferOpts,
-        on_bytes: &mut (dyn FnMut(u64) + Send),
+        on_bytes: &mut (dyn FnMut(u64) -> bool + Send),
     ) -> Result<u64>;
 
     /// Download without progress reporting.
     async fn download(&self, remote: &Path, dest: &Path, opts: &TransferOpts) -> Result<u64> {
-        self.download_progress(remote, dest, opts, &mut |_| {})
+        self.download_progress(remote, dest, opts, &mut |_| true)
             .await
     }
 
     /// Upload without progress reporting.
     async fn upload(&self, src: &Path, remote: &Path, opts: &TransferOpts) -> Result<u64> {
-        self.upload_progress(src, remote, opts, &mut |_| {}).await
+        self.upload_progress(src, remote, opts, &mut |_| true).await
     }
 }
