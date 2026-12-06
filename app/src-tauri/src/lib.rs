@@ -32,6 +32,8 @@ pub fn run() {
             find_cancel,
             remote_chmod,
             remote_chown,
+            remote_symlink,
+            remote_readlink,
             stat_remote,
             download,
             upload,
@@ -88,6 +90,7 @@ struct EntryDto {
     size: u64,
     modified_ms: i64,
     mode: u32,
+    is_symlink: bool,
 }
 
 #[derive(Serialize)]
@@ -112,6 +115,7 @@ fn to_dto(e: &Entry) -> EntryDto {
         size: e.size,
         modified_ms,
         mode: e.mode,
+        is_symlink: e.is_symlink,
     }
 }
 
@@ -173,6 +177,8 @@ fn list_local(path: String) -> Result<Vec<EntryDto>, String> {
         };
         #[cfg(not(unix))]
         let mode = 0u32;
+        // file_type() does NOT follow symlinks (metadata() above does).
+        let is_symlink = entry.file_type().map(|t| t.is_symlink()).unwrap_or(false);
         out.push(EntryDto {
             name: entry.file_name().to_string_lossy().into_owned(),
             path: entry.path().to_string_lossy().into_owned(),
@@ -180,6 +186,7 @@ fn list_local(path: String) -> Result<Vec<EntryDto>, String> {
             size: md.len(),
             modified_ms,
             mode,
+            is_symlink,
         });
     }
     out.sort_by(|a, b| {
@@ -774,6 +781,34 @@ struct FindItem {
     is_dir: bool,
     size: u64,
     modified_ms: i64,
+}
+
+#[tauri::command]
+async fn remote_symlink(
+    state: State<'_, Sessions>,
+    id: String,
+    target: String,
+    linkpath: String,
+) -> Result<(), String> {
+    let proto = proto_of(&state, &id).await?;
+    proto
+        .symlink(Path::new(&target), Path::new(&linkpath))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn remote_readlink(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+) -> Result<String, String> {
+    let proto = proto_of(&state, &id).await?;
+    proto
+        .readlink(Path::new(&path))
+        .await
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -114,6 +114,19 @@ pub trait Proto: Send + Sync {
         Err(ProtoError::Unsupported("chown".into()))
     }
 
+    /// Create a symbolic link at `linkpath` pointing at `target`. Backends
+    /// without symlink support keep the default: Unsupported.
+    async fn symlink(&self, target: &Path, linkpath: &Path) -> Result<()> {
+        let _ = (target, linkpath);
+        Err(ProtoError::Unsupported("symlink".into()))
+    }
+
+    /// Resolve a symbolic link to its stored target path.
+    async fn readlink(&self, path: &Path) -> Result<PathBuf> {
+        let _ = path;
+        Err(ProtoError::Unsupported("readlink".into()))
+    }
+
     /// Download `remote` into local `dest`, reporting progress through
     /// `on_bytes` (cumulative bytes transferred this call). Returns bytes.
     ///

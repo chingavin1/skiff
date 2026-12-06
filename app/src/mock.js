@@ -60,6 +60,7 @@ const REMOTE = {
     e('docker-compose.yml', 'docker-compose.yml', false, 2153, 2),
     e('install.sh', 'install.sh', false, 8412, 8),
     e('.env', '.env', false, 312, 8),
+    { ...e('latest', 'latest', false, 8, 0.1), isSymlink: true },
   ],
   'www': [
     e('assets', 'www/assets', true, 0, 1),
@@ -119,6 +120,8 @@ export function installMock() {
           const key = (args.path || '.').replace(/^\/+|\/+$/g, '') || '.';
           return new Promise((r) => setTimeout(() => r((REMOTE[key] || []).map((e) => ({ ...e, mode: e.isDir ? 0o755 : 0o644 }))), 80));
         }
+        case 'remote_readlink':
+          return 'backup/nas-2026-12-05.tar.gz';
         case 'walk_local':
         case 'walk_remote':
           return [];

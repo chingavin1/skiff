@@ -203,6 +203,21 @@ impl Proto for SftpProto {
         ProtoKind::Sftp
     }
 
+    async fn symlink(&self, target: &Path, linkpath: &Path) -> Result<()> {
+        let session = self.session.lock().await;
+        // SFTP SYMLINK: first arg is the link to create, second its target.
+        session
+            .symlink(path_str(linkpath), path_str(target))
+            .await
+            .map_err(sftp_err)
+    }
+
+    async fn readlink(&self, path: &Path) -> Result<PathBuf> {
+        let session = self.session.lock().await;
+        let t = session.read_link(path_str(path)).await.map_err(sftp_err)?;
+        Ok(PathBuf::from(t))
+    }
+
     async fn set_mode(&self, path: &Path, mode: u32) -> Result<()> {
         let session = self.session.lock().await;
         // Only the permissions flag is set, so the server keeps size/times.

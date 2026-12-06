@@ -179,7 +179,15 @@ server; drag a folder across panes.
    Unsupported. Local listings now carry real Unix modes too. Live test
    chmod_roundtrip added (env-gated). Mock-verified: single + bulk apply,
    bit toggling, chown row gating.
-7. Symlink operations (SFTP readlink/create/delete); FTP: detect + follow.
+7. ✅ Symlink operations: SFTP readlink/create/delete via the Proto trait
+   (symlink/readlink with Unsupported defaults; delete reuses remove).
+   Rows carry a ↳ badge + "(symlink)" tooltip (is_symlink on every DTO;
+   local listings detect via DirEntry::file_type, which doesn't follow).
+   Context menu: "Show target" on symlink entries, "New symlink…" on blank
+   remote area (link name + target dialog). FTP: detection flows through
+   MLSD facts; following is server-side (paths just work). WebDAV/SMB:
+   clean Unsupported. Live test symlink_roundtrip added (env-gated).
+   Mock-verified: badge, show-target, create flow.
 8. Bulk rename with regex/numbering preview.
 9. Active mode + IPv6 for FTP; connection keep-alive.
 Acceptance: all four protocol families browse/copy/move/delete/rename at

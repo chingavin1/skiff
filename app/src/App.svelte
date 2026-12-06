@@ -45,6 +45,8 @@
   let conflict = $state(null); // {files: [{name, dst}], resolve}
   let cmpApply = $state(null); // {copy, del, resolve} — compare apply confirmation
   let perm = $state(null); // {items, bits, uid, gid, busy} — permissions dialog
+  let symLnk = $state(null); // {name, target, busy} — new symlink dialog
+  let linkInfo = $state(null); // {name, target} — readlink result
   let dragSide = $state(null);
 
   // log
@@ -905,6 +907,46 @@
     if (t.compare.open) runCompare();
   }
 
+  // ---------------------------------------------------------------- symlinks
+
+  function openSymDlg() {
+    symLnk = { name: '', target: '', busy: false };
+  }
+
+  async function createSymlink() {
+    const t = tab;
+    const s = symLnk;
+    if (!s || s.busy || !t.sessionId) return;
+    const name = s.name.trim();
+    const target = s.target.trim();
+    if (!name || !target) return;
+    s.busy = true;
+    try {
+      await invoke('remote_symlink', {
+        id: t.sessionId,
+        target,
+        linkpath: joinPath(t.remote.path || '.', name),
+      });
+      symLnk = null;
+      await loadRemote(t.remote.path || '.', true);
+      status = `Symlink ${name} → ${target} created`;
+    } catch (e) {
+      s.busy = false;
+      status = `Symlink failed: ${e}`;
+    }
+  }
+
+  async function showLinkTarget(entry) {
+    const t = tab;
+    if (!t.sessionId || !entry) return;
+    try {
+      const target = await invoke('remote_readlink', { id: t.sessionId, path: entry.path });
+      linkInfo = { name: entry.name, target };
+    } catch (e) {
+      status = `readlink failed: ${e}`;
+    }
+  }
+
   const totalSpeed = $derived(
     transfers.filter((t) => t.status === 'running').reduce((a, t) => a + (t.speed || 0), 0)
   );
@@ -1370,7 +1412,7 @@
           ondragend={() => (dragSide = null)}
         >
           <span class="ico">{e.isDir ? '🗀' : fileIcon(e.name)}</span>
-          <span class="nm" title={e.path}>{e.name}</span>
+          <span class="nm" title={e.isSymlink ? `${e.path} (symlink)` : e.path}>{e.name}{e.isSymlink ? ' ↳' : ''}</span>
           <span class="sz">{e.isDir ? '' : fmtSize(e.size)}</span>
           <span class="dt">{fmtTime(e.modifiedMs)}</span>
         </div>
@@ -1401,10 +1443,16 @@
       <button onclick={() => ctxAct((c) => renameItem(c.pane, c.entry))}>Rename (F2)</button>
       {#if ctx.pane === 'remote'}
         <button onclick={() => ctxAct((c) => openPerm(c.entry))}>Permissions…</button>
+        {#if ctx.entry.isSymlink}
+          <button onclick={() => ctxAct((c) => showLinkTarget(c.entry))}>Show target</button>
+        {/if}
       {/if}
       <button class="danger" onclick={() => ctxAct((c) => deleteItems(c.pane, [c.entry]))}>Delete</button>
     {/if}
     <button onclick={() => ctxAct((c) => mkdir(c.pane))}>New folder… (F7)</button>
+    {#if ctx.pane === 'remote' && !ctx.entry}
+      <button onclick={() => ctxAct(() => openSymDlg())}>New symlink…</button>
+    {/if}
     <button disabled={!clipboard} onclick={() => ctxAct((c) => paste(c.pane))}>Paste (Ctrl+V)</button>
     <button onclick={() => ctxAct((c) => { const p = c.pane === 'local' ? tab.local : tab.remote; p.sel = view(p).map((x) => x.path); })}>Select all (Ctrl+A)</button>
     <button onclick={() => ctxAct(() => refreshAll())}>Refresh</button>
@@ -1501,6 +1549,36 @@
       <div class="modal-actions">
         <button onclick={() => (perm = null)}>Cancel</button>
         <button class="primary" disabled={perm.busy} onclick={applyPerm}>{perm.busy ? 'Applying…' : 'Apply'}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if symLnk}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h2>New symlink</h2>
+      <p class="modal-p">Created in <b>{tab.remote.path || '.'}</b>:</p>
+      <div class="symlnk-form">
+        <label>Link name <input type="text" bind:value={symLnk.name} placeholder="latest" /></label>
+        <label>Target <input type="text" bind:value={symLnk.target} placeholder="backup/nas-2026-12-05.tar.gz" /></label>
+      </div>
+      <div class="modal-actions">
+        <button onclick={() => (symLnk = null)}>Cancel</button>
+        <button class="primary" disabled={symLnk.busy || !symLnk.name.trim() || !symLnk.target.trim()} onclick={createSymlink}>Create</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if linkInfo}
+  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) linkInfo = null; }}>
+    <div class="modal">
+      <h2>Symlink target</h2>
+      <p class="modal-p"><b>{linkInfo.name}</b> points to:</p>
+      <code class="fp">{linkInfo.target}</code>
+      <div class="modal-actions">
+        <button class="primary" onclick={() => (linkInfo = null)}>Close</button>
       </div>
     </div>
   </div>
@@ -1724,4 +1802,7 @@
   .permown { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 12px; }
   .permown input { width: 84px; }
   .permhint { color: var(--muted-foreground, #888); font-size: 11px; }
+
+  .symlnk-form { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+  .symlnk-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 </style>

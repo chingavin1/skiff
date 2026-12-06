@@ -179,3 +179,33 @@ async fn chmod_roundtrip() {
     let e = proto.stat(&f).await.expect("stat");
     assert_eq!(e.mode & 0o7777, 0o644, "mode after chmod 644");
 }
+
+/// symlink + readlink + delete round-trip (env-gated like the rest).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn symlink_roundtrip() {
+    let Some(cfg) = cfg_from_env() else {
+        eprintln!("skipping: set SKIFF_SFTP_HOST/USER and provide /tmp/skiff-live-ed25519");
+        return;
+    };
+
+    let proto = SftpProto::connect(&cfg).await.expect("connect");
+    let dir = PathBuf::from("skiff_live");
+    let _ = proto.mkdir(&dir).await;
+
+    let target_f = dir.join("sym-target.bin");
+    let src = std::env::temp_dir().join("skiff-sym-src.bin");
+    std::fs::write(&src, b"target").expect("write src");
+    proto
+        .upload(&src, &target_f, &TransferOpts::default())
+        .await
+        .expect("upload");
+
+    let link = dir.join("sym-link.bin");
+    let _ = proto.remove(&link).await; // clean a previous run
+    proto.symlink(&target_f, &link).await.expect("symlink");
+
+    let t = proto.readlink(&link).await.expect("readlink");
+    assert_eq!(t, target_f, "readlink returns the stored target path");
+
+    proto.remove(&link).await.expect("remove link");
+}
