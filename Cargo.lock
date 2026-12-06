@@ -1974,7 +1974,10 @@ name = "skiff-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "russh",
+ "russh-sftp",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

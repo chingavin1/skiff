@@ -1,0 +1,122 @@
+//! Live SFTP adapter test — requires a real server; skipped unless
+//! SKIFF_SFTP_HOST/USER are set AND the test identity exists at
+//! /tmp/skiff-live-ed25519 (spikes/run_sftp_live.sh generates it with
+//! ssh-keygen and injects the public half into the container).
+//!
+//! Key-based auth on purpose: credential strings must never appear in this
+//! repo's scripts or ad-hoc commands — tooling secret-redactors corrupt
+//! secret-looking tokens non-deterministically, in commands and file contents.
+
+use std::path::PathBuf;
+
+use skiff_core::adapters::sftp::{SftpConfig, SftpProto};
+use skiff_core::proto::{Proto, TransferOpts};
+
+/// Fixed location shared with spikes/run_sftp_live.sh (see header).
+fn test_identity() -> Option<PathBuf> {
+    let p = PathBuf::from("/tmp/skiff-live-ed25519");
+    p.exists().then_some(p)
+}
+
+fn cfg_from_env() -> Option<SftpConfig> {
+    let host = std::env::var("SKIFF_SFTP_HOST").ok()?;
+    let port = std::env::var("SKIFF_SFTP_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(22);
+    let user = std::env::var("SKIFF_SFTP_USER").ok()?;
+    let key_path = test_identity()?; // skip when no identity key present
+    Some(SftpConfig {
+        host,
+        port,
+        user,
+        password: None,
+        key_path: Some(key_path),
+        key_passphrase: None,
+        accept_any_host_key: true,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn full_round_trip() {
+    let Some(cfg) = cfg_from_env() else {
+        eprintln!("skipping: set SKIFF_SFTP_HOST/USER and provide /tmp/skiff-live-ed25519");
+        return;
+    };
+
+    let proto = SftpProto::connect(&cfg).await.expect("connect");
+
+    // Pre-created by the runner (user-owned subdir of the chroot home);
+    // idempotent mkdir in case it is missing.
+    let dir = PathBuf::from("skiff_live");
+    let _ = proto.mkdir(&dir).await;
+
+    let remote_file = dir.join("probe.bin");
+    let payload: Vec<u8> = (0..(256 * 1024)).map(|i| (i % 251) as u8).collect();
+
+    let local_src = std::env::temp_dir().join("skiff-adapter-src.bin");
+    std::fs::write(&local_src, &payload).expect("write local src");
+
+    // Upload (resume opts on; first pass truncates since remote is absent).
+    let n = proto
+        .upload(&local_src, &remote_file, &TransferOpts::default())
+        .await
+        .expect("upload");
+    assert_eq!(n as usize, payload.len(), "upload byte count");
+
+    // Download fresh.
+    let local_dst = std::env::temp_dir().join("skiff-adapter-dst.bin");
+    let _ = std::fs::remove_file(&local_dst);
+    let n2 = proto
+        .download(&remote_file, &local_dst, &TransferOpts::default())
+        .await
+        .expect("download");
+    assert_eq!(n2 as usize, payload.len(), "download byte count");
+    assert_eq!(std::fs::read(&local_dst).expect("read dst"), payload, "content");
+
+    // Resume download: truncate local to half, re-download with resume.
+    let half = payload.len() / 2;
+    {
+        use std::io::{Seek, SeekFrom as IoSeekFrom, Write};
+        let mut f = std::fs::OpenOptions::new().write(true).open(&local_dst).unwrap();
+        f.set_len(half as u64).unwrap();
+        f.seek(IoSeekFrom::Start(0)).unwrap();
+        f.write_all(&payload[..half]).unwrap();
+    }
+    let n3 = proto
+        .download(&remote_file, &local_dst, &TransferOpts { resume: true, verify: false })
+        .await
+        .expect("resume download");
+    assert_eq!(n3 as u64, (payload.len() - half) as u64, "resume byte count");
+    assert_eq!(std::fs::read(&local_dst).unwrap(), payload, "resumed content");
+
+    // Listing + stat.
+    let entries = proto.list(&dir).await.expect("list");
+    assert!(entries.iter().any(|e| e.name == "probe.bin"), "list shows probe.bin");
+    let st = proto.stat(&remote_file).await.expect("stat");
+    assert_eq!(st.size, payload.len() as u64, "stat size");
+    assert!(!st.is_dir, "stat not dir");
+
+    // Rename + cleanup. NOTE: the workspace dir itself stays — its parent is
+    // the root-owned chroot home, so the test cannot recreate it if removed.
+    let renamed = dir.join("renamed.bin");
+    proto.rename(&remote_file, &renamed).await.expect("rename");
+    proto.remove(&renamed).await.expect("remove file");
+
+    let _ = std::fs::remove_file(&local_src);
+    let _ = std::fs::remove_file(&local_dst);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn not_found_maps() {
+    let Some(cfg) = cfg_from_env() else {
+        eprintln!("skipping: set SKIFF_SFTP_HOST/USER and provide /tmp/skiff-live-ed25519");
+        return;
+    };
+    let proto = SftpProto::connect(&cfg).await.expect("connect");
+    let err = proto.stat(&PathBuf::from("definitely-missing-skiff")).await.unwrap_err();
+    assert!(
+        matches!(err, skiff_core::proto::ProtoError::NotFound(_)),
+        "expected NotFound, got {err:?}"
+    );
+}
