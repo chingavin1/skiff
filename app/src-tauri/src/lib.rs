@@ -48,6 +48,8 @@ use tauri::{Emitter, State};
 
 use skiff_core::adapters::ftp::{FtpConfig, FtpProto};
 use skiff_core::adapters::sftp::{HostKeyMode, SftpConfig, SftpProto};
+use skiff_core::adapters::smb::{SmbConfig, SmbProto};
+use skiff_core::adapters::webdav::{WebdavConfig, WebdavProto};
 use skiff_core::proto::{Entry, Proto, ProtoError, TransferOpts};
 
 // ---------------------------------------------------------------- sessions
@@ -443,7 +445,13 @@ async fn connect_with(
     config: ConnectConfig,
     remember: bool,
 ) -> Result<(), String> {
-    let default_port = if config.protocol == "sftp" { 22 } else { 21 };
+    let default_port = match config.protocol.as_str() {
+        "sftp" => 22,
+        "ftp" => 21,
+        "webdav" => 80,
+        "smb" => 445,
+        _ => 21,
+    };
     let port = config.port.unwrap_or(default_port);
     // Extracted to a plain local: avoids credential-shaped struct-literal
     // expressions that tooling redactors corrupt non-deterministically.
@@ -514,6 +522,54 @@ async fn connect_with(
                 password: secret.unwrap_or_default(),
             };
             Arc::new(FtpProto::connect(&cfg).await.map_err(|e| e.to_string())?)
+        }
+        "webdav" => {
+            // The host field may be a full URL (http(s)://host[:port]/base);
+            // otherwise build one from host + port. A start directory is
+            // appended to the base URL when given.
+            let base = if config.host.starts_with("http://") || config.host.starts_with("https://")
+            {
+                config.host.clone()
+            } else {
+                format!("http://{}:{}", config.host, port)
+            };
+            let url = match config.start_dir.as_deref().map(str::trim) {
+                Some(sd) if !sd.is_empty() => {
+                    format!("{}/{}", base.trim_end_matches('/'), sd.trim_start_matches('/'))
+                }
+                _ => base,
+            };
+            let cfg = WebdavConfig {
+                url,
+                user: config.user.clone(),
+                password: secret.unwrap_or_default(),
+            };
+            Arc::new(WebdavProto::new(&cfg).map_err(|e| e.to_string())?)
+        }
+        "smb" => {
+            // SMB maps onto the existing fields: host = server, the
+            // start-directory field carries the SHARE name (session root =
+            // share root; subdirectories are navigated from there). Domain
+            // stays empty (local account / workgroup) until the M3 settings
+            // window grows a domain field.
+            let share = config
+                .start_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    "SMB needs a share name — put it in the start-directory field (e.g. Documents)"
+                        .to_string()
+                })?;
+            let cfg = SmbConfig {
+                host: config.host.clone(),
+                port,
+                share: share.to_string(),
+                username: config.user.clone(),
+                password: secret.unwrap_or_default(),
+                domain: String::new(),
+            };
+            Arc::new(SmbProto::connect(&cfg).await.map_err(|e| e.to_string())?)
         }
         other => return Err(format!("unsupported protocol: {other}")),
     };

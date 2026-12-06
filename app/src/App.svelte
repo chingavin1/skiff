@@ -1097,6 +1097,8 @@
         <select bind:value={form.protocol}>
           <option value="sftp">SFTP (SSH)</option>
           <option value="ftp">FTP</option>
+          <option value="webdav">WebDAV</option>
+          <option value="smb">SMB2/3 (Windows, Samba)</option>
         </select>
       </label>
       <label>Label (optional)
@@ -1105,7 +1107,7 @@
       <label>Host
         <input type="text" bind:value={form.host} placeholder="192.168.1.10" />
       </label>
-      <label>Port (optional — {form.protocol === 'sftp' ? '22' : '21'} by default)
+      <label>Port (optional — {form.protocol === 'sftp' ? '22' : form.protocol === 'ftp' ? '21' : form.protocol === 'webdav' ? '80' : '445'} by default)
         <input type="text" bind:value={form.port} />
       </label>
       <label>User

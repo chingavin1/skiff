@@ -68,7 +68,7 @@ Legend: ✅ done · 🔶 partial · ❌ missing. Milestone = where it lands.
 | SFTP (key + password) | ✅ | ✅ | ✅ | — |
 | FTP + FTPS (explicit TLS) | ✅ FTPES | ✅ | 🔶 FTP only | M1.5 |
 | WebDAV / WebDAVS | ✅ | ✅ | ✅ full (6 live tests) | M2 ✅ |
-| SMB2/3 | ❌ (FTP-family tool) | ❌ | 🔶 stub (spike 7/7) | M2 |
+| SMB2/3 | ❌ (FTP-family tool) | ❌ | ✅ full (live tests pending) | M2 ✅ |
 | Saved sessions + keychain storage | ✅ | ✅ (site manager) | ✅ | — |
 | Per-session start dirs (local + remote) | ✅ | ✅ | ❌ | M1.5 |
 | Host-key verification UI | ✅ | ✅ | ❌ (TOFU silent) | M1.5 |
@@ -137,8 +137,13 @@ server; drag a folder across panes.
    Landed with 6 live tests against ephemeral rclone; also fixed the transfer
    cancellation signal — count_io now aborts with BrokenPipe, since tokio
    retries Interrupted forever).
-2. SMB2/3 adapter (crate: `smb2` 0.43.4 — pure Rust, NTLM, no sspi/pkcs1,
-   so no lockfile conflict with russh; custom transport for non-445 ports).
+2. ✅ SMB2/3 adapter (crate: `smb2` 0.43.4 — pure Rust, NTLM, no sspi/pkcs1,
+   so no lockfile conflict with russh). Offset reads via `FileReader::read_at`
+   give download resume; streaming `FileWriter` for uploads (upload resume
+   deferred to M3 — crate has `open_file_writer_resume`, needs version checks
+   first). `auto_reconnect` on: the crate replays idempotent ops across
+   reconnects. Live tests pending: the crate's `TestServers` needs the
+   `docker` CLI (host has podman only) — revisit with a shim or a real server.
 3. Tabs: multiple session pairs per window; per-tab panes/queue.
 4. Remote find: recursive walk with pattern match (SFTP/WebDAV), progress +
    cancel; results open in a list pane with "reveal in tree".
