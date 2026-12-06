@@ -14,3 +14,7 @@ spikes/keys/
 # OS
 .DS_Store
 Thumbs.db
+
+# container-based cargo check artifacts (skiff-dev podman)
+.cargo-c/
+target-c/
