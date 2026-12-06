@@ -24,6 +24,7 @@
       id, sessionId: null, label: 'New tab', local: pane0(), remote: pane0(),
       histLocal: [], histRemote: [], pathDraft: { local: '', remote: '' },
       find: { open: false, pattern: '', running: false, searched: false, results: [], scanned: 0, matched: 0, truncated: false, cancelled: false, findId: null },
+      compare: { open: false, rows: [], diffOnly: true, comparedAt: 0 },
     };
   }
   let tabs = $state([tab0('tab0')]);
@@ -42,6 +43,7 @@
   let clipboard = $state(null); // {mode: 'copy'|'move', items: [{pane, path, name, isDir, size}]}
   let ctx = $state(null); // {x, y, pane, entry}
   let conflict = $state(null); // {files: [{name, dst}], resolve}
+  let cmpApply = $state(null); // {copy, del, resolve} — compare apply confirmation
   let dragSide = $state(null);
 
   // log
@@ -754,6 +756,94 @@
     status = `Revealed ${f.name}`;
   }
 
+  // ---------------------------------------------------------------- compare
+
+  /// Snapshot-diff the two current panes. Directories compare by existence
+  /// (their size/mtime are meaningless); files by size + mtime (±2s).
+  function runCompare() {
+    const t = tab;
+    if (!t.sessionId) {
+      status = 'Connect to a server first.';
+      return;
+    }
+    const L = new Map(t.local.entries.map((e) => [e.name, e]));
+    const R = new Map(t.remote.entries.map((e) => [e.name, e]));
+    const names = [...new Set([...L.keys(), ...R.keys()])].sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
+    t.compare.rows = names.map((name) => {
+      const l = L.get(name) || null;
+      const r = R.get(name) || null;
+      let st;
+      if (l && r) {
+        if (l.isDir || r.isDir) st = 'same';
+        else if (l.size === r.size && Math.abs((l.modifiedMs || 0) - (r.modifiedMs || 0)) <= 2000) st = 'same';
+        else st = 'differs';
+      } else st = l ? 'left' : 'right';
+      return { name, status: st, left: l, right: r };
+    });
+    t.compare.comparedAt = Date.now();
+    const diff = t.compare.rows.filter((r) => r.status !== 'same').length;
+    status = `Compared ${t.compare.rows.length} names — ${diff} differ`;
+  }
+
+  function askCompareApply(copy, del) {
+    return new Promise((resolve) => {
+      cmpApply = { copy, del, resolve };
+    });
+  }
+
+  /// One-way apply: make the local pane match the remote one. Copies
+  /// right→left (folders expand recursively, overwrites) and deletes
+  /// left-only items. Explicit and destructive-by-design — NOT two-way sync.
+  async function applyCompare() {
+    const t = tab;
+    if (!t.sessionId) return;
+    const toCopy = t.compare.rows.filter((r) => r.status === 'differs' || r.status === 'right');
+    const toDelete = t.compare.rows.filter((r) => r.status === 'left');
+    if (!toCopy.length && !toDelete.length) {
+      status = 'Nothing to apply — the directories already match.';
+      return;
+    }
+    const ok = await askCompareApply(toCopy.length, toDelete.length);
+    if (!ok) return;
+    let delFailed = 0;
+    for (const r of toDelete) {
+      try {
+        await invoke('remove_local', { path: r.left.path, recursive: r.left.isDir });
+      } catch (e) {
+        delFailed++;
+        logLine(`compare delete failed ${r.name}: ${e}`);
+      }
+    }
+    const flat = await expand(
+      toCopy.map((r) => ({ pane: 'remote', path: r.right.path, name: r.name, isDir: r.right.isDir, size: r.right.size })),
+      'remote'
+    );
+    const items = flat.map((f) => ({
+      id: uid(),
+      kind: 'down',
+      sessionId: t.sessionId,
+      tabId: t.id,
+      src: f.src,
+      dst: joinPath(t.local.path || '.', f.rel),
+      name: f.name,
+      size: f.size,
+      total: f.size,
+      bytes: 0,
+      pct: 0,
+      status: 'queued',
+      resume: false,
+      error: '',
+      dirLabel: 'down',
+      after: null,
+    }));
+    if (items.length) enqueue(items);
+    await loadLocal(t.local.path || '.', true);
+    status = `Applied: ${items.length} file(s) queued, ${toDelete.length - delFailed}/${toDelete.length} left-only deleted`;
+    runCompare();
+  }
+
   const totalSpeed = $derived(
     transfers.filter((t) => t.status === 'running').reduce((a, t) => a + (t.speed || 0), 0)
   );
@@ -853,6 +943,9 @@
         break;
       case 'f':
         if (mod) { evt.preventDefault(); tab.find.open = !tab.find.open; }
+        break;
+      case 'd':
+        if (mod) { evt.preventDefault(); tab.compare.open = !tab.compare.open; if (tab.compare.open) runCompare(); }
         break;
       case 'a':
         if (mod) { evt.preventDefault(); p.sel = list.map((x) => x.path); }
@@ -1105,6 +1198,35 @@
         </div>
       {/if}
 
+      {#if tab.compare.open}
+        <div class="queue cmppanel">
+          <div class="queue-head">
+            Compare
+            <span class="cmppaths" title="Local pane ⇄ remote pane">{tab.local.path || '—'} ⇄ {tab.remote.path || '.'}</span>
+            <label class="pool"><input type="checkbox" bind:checked={tab.compare.diffOnly} /> differences only</label>
+            <button class="tbtn" title="Re-run the comparison" onclick={runCompare}>↻</button>
+            <button class="tbtn wide" onclick={applyCompare} disabled={!tab.sessionId}>Make left like right →</button>
+            <button class="tbtn" onclick={() => (tab.compare.open = false)}>✕</button>
+          </div>
+          <div class="findstatus">
+            Directories: by existence. Files: by size + mtime (±2s). Apply copies right→left (folders expand, overwrites) and deletes left-only items.
+          </div>
+          <div class="findrows">
+            {#each (tab.compare.diffOnly ? tab.compare.rows.filter((r) => r.status !== 'same') : tab.compare.rows) as r (r.name)}
+              <div class="qrow" title="{r.left?.path || '—'} ⇄ {r.right?.path || '—'}">
+                <span class="qname">{(r.left || r.right).isDir ? '🗀' : fileIcon(r.name)} {r.name}</span>
+                <span class="cmpstat s-{r.status}">{r.status === 'same' ? 'same' : r.status === 'differs' ? 'differs' : r.status === 'left' ? 'local only' : 'remote only'}</span>
+                <span class="qmeta">{r.left ? (r.left.isDir ? 'dir' : fmtSize(r.left.size)) : '—'}</span>
+                <span class="qmeta">{r.right ? (r.right.isDir ? 'dir' : fmtSize(r.right.size)) : '—'}</span>
+              </div>
+            {/each}
+            {#if !tab.compare.rows.length}
+              <div class="qrow empty">Press ↻ to compare the two panes.</div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
       <div class="status">
         {#if selInfo(tab.local).count > 1}
           <span>{selInfo(tab.local).count} selected ({fmtSize(selInfo(tab.local).size)})</span>
@@ -1142,6 +1264,7 @@
         <button class="tbtn wide" title="Download selected" onclick={() => pasteItems(tab.remote.entries.filter((e) => tab.remote.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'remote', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'remote', 'local', 'copy')} disabled={!active}>⬇ Download</button>
         <button class="tbtn" title="Find on this server (Ctrl+F)" onclick={() => (tab.find.open = !tab.find.open)}>🔍</button>
       {/if}
+      <button class="tbtn" title="Compare the two panes (Ctrl+D)" onclick={() => { tab.compare.open = !tab.compare.open; if (tab.compare.open) runCompare(); }}>⇄</button>
       <span class="spacer"></span>
       <button class="tbtn sbtn" class:on={p.sort === 'name'} title="Sort by name" onclick={() => toggleSort(side, 'name')}>Name{p.sort === 'name' ? (p.asc ? '↑' : '↓') : ''}</button>
       <button class="tbtn sbtn" class:on={p.sort === 'size'} title="Sort by size" onclick={() => toggleSort(side, 'size')}>Size{p.sort === 'size' ? (p.asc ? '↑' : '↓') : ''}</button>
@@ -1254,6 +1377,23 @@
         <button onclick={() => { const r = conflict.resolve; conflict = null; r('cancel'); }}>Cancel transfer</button>
         <button onclick={() => { const r = conflict.resolve; conflict = null; r('skip'); }}>Skip these</button>
         <button class="primary" onclick={() => { const r = conflict.resolve; conflict = null; r('overwrite'); }}>Overwrite all</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if cmpApply}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h2>Make left like right?</h2>
+      <p class="modal-p">
+        Copy <b>{cmpApply.copy}</b> item(s) from {tab.label} to the local pane
+        (folders expand recursively, existing files are overwritten) and
+        delete <b>{cmpApply.del}</b> left-only item(s). This cannot be undone.
+      </p>
+      <div class="modal-actions">
+        <button onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(false); }}>Cancel</button>
+        <button class="primary" onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(true); }}>Apply</button>
       </div>
     </div>
   </div>
@@ -1458,4 +1598,14 @@
   .findstatus { padding: 4px 10px; font-size: 11px; color: var(--muted-foreground, #888); }
   .findrows { max-height: 220px; overflow-y: auto; }
   .findrows .fpath { flex: 1.4; }
+
+  .cmppaths {
+    flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; font-size: 11px; color: var(--muted-foreground, #888);
+  }
+  .cmpstat { flex: none; width: 86px; font-size: 11px; text-align: center; border-radius: 5px; padding: 1px 0; }
+  .cmpstat.s-same { color: var(--muted-foreground, #888); }
+  .cmpstat.s-differs { color: #ffd60a; background: rgba(255, 214, 10, 0.12); }
+  .cmpstat.s-left { color: #ff9f0a; background: rgba(255, 159, 10, 0.12); }
+  .cmpstat.s-right { color: #0a84ff; background: rgba(10, 132, 255, 0.15); }
 </style>

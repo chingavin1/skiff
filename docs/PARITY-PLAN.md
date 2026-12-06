@@ -160,9 +160,16 @@ server; drag a folder across panes.
    (mirrors transfers), 2000-result cap with truncation notice; results
    panel with reveal-in-pane (navigates + selects). 3 glob unit tests;
    verified end-to-end in mock mode (search, reveal, no-match).
-5. Directory comparison view: two remote dirs (or local/remote), diff by
-   name/size/mtime, 1-way "make left like right" apply. (Read-only compare +
-   explicit one-way apply — NOT two-way sync; fence respected.)
+5. ✅ Directory comparison: the two panes (local ⇄ remote) snapshot-diffed
+   by name; directories by existence, files by size + mtime (±2s). Statuses:
+   same / differs / local-only / remote-only, differences-only filter,
+   Ctrl+D or the ⇄ pane button. One-way "Make left like right" apply:
+   confirmation modal (in-app, counts shown), copies right→left through the
+   transfer queue (folders expand recursively, overwrites), deletes left-only
+   items. Read-only compare + explicit one-way apply — NOT two-way sync;
+   fence respected. Remote-vs-remote compare deferred (needs cross-session
+   picker). Verified in mock mode: classification, modal counts, queue
+   enqueue, cancel.
 6. Permissions editor: chmod dialog (SFTP attrs; FTP SITE CHMOD where
    supported), bulk apply to selection; chown for SFTP when permitted.
 7. Symlink operations (SFTP readlink/create/delete); FTP: detect + follow.
