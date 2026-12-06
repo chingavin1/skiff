@@ -149,7 +149,12 @@ server; drag a folder across panes.
    caught a real bug: resume overwrote the prefix (missing seek to offset
    before write_all) — fixed. The crate's own `TestServers` hardcodes the
    `docker` CLI, hence podman directly.
-3. Tabs: multiple session pairs per window; per-tab panes/queue.
+3. ✅ Tabs: per-tab pane pair + navigation history + session binding;
+   tab bar with close/＋ buttons, Ctrl+T (connect) / Ctrl+W (close). The
+   transfer queue stays global — items capture their session id, so
+   mid-flight transfers survive tab switches. Verified in mock mode: two
+   sessions in separate tabs keep independent remote paths across
+   switches; closing the last session tab resets to a fresh "New tab".
 4. Remote find: recursive walk with pattern match (SFTP/WebDAV), progress +
    cancel; results open in a list pane with "reveal in tree".
 5. Directory comparison view: two remote dirs (or local/remote), diff by

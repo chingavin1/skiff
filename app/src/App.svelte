@@ -6,8 +6,6 @@
   // ---------------------------------------------------------------- state
 
   let sessions = $state([]); // full SavedSession records from the backend
-  let activeId = $state(null);
-  let active = $derived(sessions.find((s) => s.id === activeId) || null);
   let connectOpen = $state(false);
   let connectErr = $state('');
   let form = $state({ protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true });
@@ -19,12 +17,16 @@
   function pane0() {
     return { path: '', entries: [], sel: [], lastIdx: -1, loading: false, sort: 'name', asc: true, showHidden: false };
   }
-  let local = $state(pane0());
-  let remote = $state(pane0());
-  let histLocal = $state([]);
-  let histRemote = $state([]);
-  let focusPane = $state(null); // 'local' | 'remote'
-  let pathDraft = $state({ local: '', remote: '' });
+  // Tabs: each owns a local+remote pane pair, its own navigation history,
+  // and an optional connected session. The transfer queue stays global.
+  function tab0(id) {
+    return { id, sessionId: null, label: 'New tab', local: pane0(), remote: pane0(), histLocal: [], histRemote: [], pathDraft: { local: '', remote: '' } };
+  }
+  let tabs = $state([tab0('tab0')]);
+  let activeTabId = $state('tab0');
+  let tab = $derived(tabs.find((t) => t.id === activeTabId) || tabs[0]);
+  let active = $derived(sessions.find((s) => s.id === tab.sessionId) || null);
+  let focusPane = $state(null);
 
   // transfers
   let transfers = $state([]);
@@ -127,51 +129,53 @@
   }
 
   async function loadLocal(path, keepSel) {
-    local.loading = true;
+    const t = tab;
+    t.local.loading = true;
     try {
-      local.entries = await invoke('list_local', { path });
-      local.path = path;
-      pathDraft.local = path;
-      if (keepSel) local.sel = local.sel.filter((sp) => local.entries.some((e) => e.path === sp));
-      else { local.sel = []; local.lastIdx = -1; }
+      t.local.entries = await invoke('list_local', { path });
+      t.local.path = path;
+      t.pathDraft.local = path;
+      if (keepSel) t.local.sel = t.local.sel.filter((sp) => t.local.entries.some((e) => e.path === sp));
+      else { t.local.sel = []; t.local.lastIdx = -1; }
     } catch (e) {
       status = String(e);
     }
-    local.loading = false;
+    t.local.loading = false;
   }
 
   async function loadRemote(path, keepSel) {
-    if (!activeId) return;
-    remote.loading = true;
+    const t = tab;
+    if (!t.sessionId) return;
+    t.remote.loading = true;
     try {
-      remote.entries = await invoke('list_remote', { id: activeId, path });
-      remote.path = path;
-      pathDraft.remote = path;
-      if (keepSel) remote.sel = remote.sel.filter((sp) => remote.entries.some((e) => e.path === sp));
-      else { remote.sel = []; remote.lastIdx = -1; }
+      t.remote.entries = await invoke('list_remote', { id: t.sessionId, path });
+      t.remote.path = path;
+      t.pathDraft.remote = path;
+      if (keepSel) t.remote.sel = t.remote.sel.filter((sp) => t.remote.entries.some((e) => e.path === sp));
+      else { t.remote.sel = []; t.remote.lastIdx = -1; }
     } catch (e) {
       status = String(e);
     }
-    remote.loading = false;
+    t.remote.loading = false;
   }
 
   let refreshTimer = null;
   function scheduleRefresh() {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(async () => {
-      if (local.path) await loadLocal(local.path, true);
-      if (activeId) await loadRemote(remote.path || '.', true);
+      if (tab.local.path) await loadLocal(tab.local.path, true);
+      if (tab.sessionId) await loadRemote(tab.remote.path || '.', true);
     }, 700);
   }
 
   async function refreshAll() {
-    if (activeId) await loadRemote(remote.path || '.', true);
-    if (local.path) await loadLocal(local.path, true);
+    if (tab.sessionId) await loadRemote(tab.remote.path || '.', true);
+    if (tab.local.path) await loadLocal(tab.local.path, true);
   }
 
   function rowClick(side, e, idx, evt) {
     focusPane = side;
-    const p = side === 'local' ? local : remote;
+    const p = side === 'local' ? tab.local : tab.remote;
     const list = view(p);
     const path = list[idx].path;
     const mod = evt.metaKey || evt.ctrlKey;
@@ -192,30 +196,30 @@
   function openEntry(which, entry) {
     if (!entry.isDir) return;
     if (which === 'local') {
-      histLocal = [...histLocal, local.path];
-      loadLocal(joinPath(local.path, entry.name));
+      tab.histLocal = [...tab.histLocal, tab.local.path];
+      loadLocal(joinPath(tab.local.path, entry.name));
     } else {
-      histRemote = [...histRemote, remote.path];
-      loadRemote(joinPath(remote.path, entry.name));
+      tab.histRemote = [...tab.histRemote, tab.remote.path];
+      loadRemote(joinPath(tab.remote.path, entry.name));
     }
   }
 
   async function up(which) {
     if (which === 'local') {
-      if (histLocal.length) {
-        const prev = histLocal[histLocal.length - 1];
-        histLocal = histLocal.slice(0, -1);
+      if (tab.histLocal.length) {
+        const prev = tab.histLocal[tab.histLocal.length - 1];
+        tab.histLocal = tab.histLocal.slice(0, -1);
         await loadLocal(prev);
-      } else if (local.path && local.path !== '/') {
-        await loadLocal(parentPath(local.path));
+      } else if (tab.local.path && tab.local.path !== '/') {
+        await loadLocal(parentPath(tab.local.path));
       }
     } else {
-      if (histRemote.length) {
-        const prev = histRemote[histRemote.length - 1];
-        histRemote = histRemote.slice(0, -1);
+      if (tab.histRemote.length) {
+        const prev = tab.histRemote[tab.histRemote.length - 1];
+        tab.histRemote = tab.histRemote.slice(0, -1);
         await loadRemote(prev);
-      } else if (remote.path && remote.path !== '/' && remote.path !== '.') {
-        await loadRemote(parentPath(remote.path));
+      } else if (tab.remote.path && tab.remote.path !== '/' && tab.remote.path !== '.') {
+        await loadRemote(parentPath(tab.remote.path));
       }
     }
   }
@@ -224,30 +228,67 @@
     const t = (p || '').trim();
     if (!t) return;
     if (which === 'local') {
-      histLocal = [...histLocal, local.path];
+      tab.histLocal = [...tab.histLocal, tab.local.path];
       await loadLocal(t);
     } else {
-      histRemote = [...histRemote, remote.path];
+      tab.histRemote = [...tab.histRemote, tab.remote.path];
       await loadRemote(t);
     }
   }
 
   function toggleSort(side, key) {
-    const p = side === 'local' ? local : remote;
+    const p = side === 'local' ? tab.local : tab.remote;
     if (p.sort === key) p.asc = !p.asc;
     else { p.sort = key; p.asc = true; }
   }
 
   // ---------------------------------------------------------------- sessions
 
-  async function activateSession(id, sess) {
-    activeId = id;
-    histLocal = [];
-    histRemote = [];
+  async function openTabForSession(id, sess) {
+    let t = tabs.find((x) => x.sessionId === id);
+    if (!t) {
+      const empty = tabs.find((x) => !x.sessionId);
+      if (empty) t = empty;
+      else { t = tab0(uid()); tabs = [...tabs, t]; }
+    }
+    activeTabId = t.id;
+    t.sessionId = id;
+    t.label = id;
+    focusPane = null;
     const home = homeDir || (homeDir = await invoke('home_dir'));
     homeRoot = home;
     await loadLocal(sess?.localDir || home);
     await loadRemote(sess?.startDir || '.');
+  }
+
+  async function switchTab(id) {
+    if (id === activeTabId) return;
+    activeTabId = id;
+    focusPane = null;
+    const t = tab;
+    if (t.sessionId) await loadRemote(t.remote.path || '.', true);
+    if (t.local.path) await loadLocal(t.local.path, true);
+  }
+
+  async function closeTab(id) {
+    const idx = tabs.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    const t = tabs[idx];
+    const stillOpen = tabs.some((x) => x.id !== id && x.sessionId && x.sessionId === t.sessionId);
+    if (t.sessionId && !stillOpen) {
+      try { await invoke('disconnect_session', { id: t.sessionId }); } catch { /* gone already */ }
+    }
+    tabs = tabs.filter((x) => x.id !== id);
+    if (!tabs.length) tabs = [tab0(uid())];
+    const wasActive = activeTabId === id;
+    if (wasActive || !tabs.some((x) => x.id === activeTabId)) {
+      activeTabId = tabs[Math.min(idx, tabs.length - 1)].id;
+    }
+    if (wasActive) {
+      const nt = tab;
+      if (nt.sessionId) await loadRemote(nt.remote.path || '.', true);
+      if (nt.local.path) await loadLocal(nt.local.path, true);
+    }
   }
 
   function handleConnectError(e, host) {
@@ -296,7 +337,7 @@
     form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true };
     sessions = await invoke('list_sessions');
     const sess = sessions.find((s) => s.id === id) || null;
-    await activateSession(id, sess);
+    await openTabForSession(id, sess);
     status = `Connected to ${id}`;
   }
 
@@ -333,7 +374,7 @@
     connectOpen = false;
     form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true };
     sessions = await invoke('list_sessions');
-    await activateSession(id, sessions.find((s) => s.id === id) || null);
+    await openTabForSession(id, sessions.find((s) => s.id === id) || null);
     status = `Connected to ${id} (host key trusted)`;
   }
 
@@ -359,7 +400,7 @@
         return;
       }
     }
-    await activateSession(id, sess);
+    await openTabForSession(id, sess);
     status = `Connected to ${id}`;
   }
 
@@ -368,11 +409,10 @@
     try {
       await invoke('delete_session', { id });
       sessions = sessions.filter((s) => s.id !== id);
-      if (activeId === id) {
-        try { await invoke('disconnect_session', { id }); } catch { /* gone already */ }
-        activeId = null;
-        remote = pane0();
-      }
+      try { await invoke('disconnect_session', { id }); } catch { /* gone already */ }
+      tabs = tabs.filter((t) => t.sessionId !== id);
+      if (!tabs.length) tabs = [tab0(uid())];
+      if (!tabs.some((t) => t.id === activeTabId)) activeTabId = tabs[0].id;
       status = `Forgot ${id}`;
     } catch (e) {
       status = String(e);
@@ -380,10 +420,13 @@
   }
 
   async function disconnect() {
-    if (!activeId) return;
-    try { await invoke('disconnect_session', { id: activeId }); } catch { /* gone already */ }
-    activeId = null;
-    remote = pane0();
+    const t = tab;
+    if (!t.sessionId) return;
+    try { await invoke('disconnect_session', { id: t.sessionId }); } catch { /* gone already */ }
+    t.sessionId = null;
+    t.label = 'New tab';
+    t.remote = pane0();
+    t.pathDraft.remote = '';
     status = 'Disconnected.';
   }
 
@@ -394,12 +437,12 @@
     if (!name) return;
     try {
       if (side === 'local') {
-        await invoke('mkdir_local', { path: joinPath(local.path, name) });
-        await loadLocal(local.path, true);
+        await invoke('mkdir_local', { path: joinPath(tab.local.path, name) });
+        await loadLocal(tab.local.path, true);
       } else {
-        if (!activeId) return;
-        await invoke('mkdir_remote', { id: activeId, path: joinPath(remote.path, name) });
-        await loadRemote(remote.path || '.', true);
+        if (!tab.sessionId) return;
+        await invoke('mkdir_remote', { id: tab.sessionId, path: joinPath(tab.remote.path, name) });
+        await loadRemote(tab.remote.path || '.', true);
       }
       status = `Created folder ${name}`;
     } catch (e) { status = String(e); }
@@ -410,18 +453,18 @@
     if (!name || name === entry.name) return;
     try {
       if (side === 'local') {
-        await invoke('rename_local', { from: entry.path, to: joinPath(local.path, name) });
-        await loadLocal(local.path, true);
+        await invoke('rename_local', { from: entry.path, to: joinPath(tab.local.path, name) });
+        await loadLocal(tab.local.path, true);
       } else {
-        await invoke('rename_remote', { id: activeId, from: entry.path, to: joinPath(remote.path, name) });
-        await loadRemote(remote.path || '.', true);
+        await invoke('rename_remote', { id: tab.sessionId, from: entry.path, to: joinPath(tab.remote.path, name) });
+        await loadRemote(tab.remote.path || '.', true);
       }
       status = `Renamed to ${name}`;
     } catch (e) { status = String(e); }
   }
 
   async function deleteItems(side, entriesArg) {
-    const p = side === 'local' ? local : remote;
+    const p = side === 'local' ? tab.local : tab.remote;
     const items = entriesArg || p.entries.filter((e) => p.sel.includes(e.path));
     if (!items.length) { status = 'Select an item first.'; return; }
     const dirs = items.filter((e) => e.isDir);
@@ -435,7 +478,7 @@
         if (side === 'local') {
           await invoke('remove_local', { path: e.path, recursive: e.isDir });
         } else {
-          await invoke('remove_remote', { id: activeId, path: e.path, recursive: e.isDir });
+          await invoke('remove_remote', { id: tab.sessionId, path: e.path, recursive: e.isDir });
         }
       } catch (err) {
         failed++;
@@ -449,7 +492,7 @@
   // ---------------------------------------------------------------- clipboard
 
   function setClipboard(mode, side) {
-    const p = side === 'local' ? local : remote;
+    const p = side === 'local' ? tab.local : tab.remote;
     const items = p.entries.filter((e) => p.sel.includes(e.path));
     if (!items.length) { status = 'Select an item first.'; return; }
     clipboard = { mode, fromSide: side, items: items.map((e) => ({ pane: side, path: e.path, name: e.name, isDir: e.isDir, size: e.size })) };
@@ -458,8 +501,8 @@
 
   async function paste(side) {
     if (!clipboard) return;
-    if (side === 'local' && !local.path) return;
-    if (side === 'remote' && !activeId) { status = 'Connect to a server first.'; return; }
+    if (side === 'local' && !tab.local.path) return;
+    if (side === 'remote' && !tab.sessionId) { status = 'Connect to a server first.'; return; }
     await pasteItems(clipboard.items, clipboard.fromSide, side, clipboard.mode);
     if (clipboard.mode === 'move') {
       // sources are deleted by per-item after-hooks on success
@@ -478,7 +521,7 @@
       if (fromSide === 'local') {
         w = await invoke('walk_local', { root: it.path, maxItems: 5000 });
       } else {
-        w = await invoke('walk_remote', { id: activeId, root: it.path, maxItems: 5000 });
+        w = await invoke('walk_remote', { id: tab.sessionId, root: it.path, maxItems: 5000 });
       }
       for (const f of w) {
         if (f.isDir) continue;
@@ -498,7 +541,7 @@
         const w = await invoke('walk_local', { root: target.path, maxItems: 5000 });
         w.forEach((x) => dstSet.add(norm(x.path)));
       } else {
-        const w = await invoke('walk_remote', { id: activeId, root: target.path || '.', maxItems: 5000 });
+        const w = await invoke('walk_remote', { id: tab.sessionId, root: target.path || '.', maxItems: 5000 });
         w.forEach((x) => dstSet.add(norm(x.path)));
       }
     } catch { /* destination unreadable — treat as empty */ }
@@ -512,6 +555,8 @@
       const dst = joinPath(target.path || '.', f.rel);
       const item = {
         id: uid(),
+        sessionId: tab.sessionId,
+        tabId: tab.id,
         kind: fromSide === 'local' ? 'up' : fromSide === 'remote' ? 'down' : toSide === 'local' ? 'copy-local' : 'rr',
         src: f.src,
         dst,
@@ -531,7 +576,7 @@
         item.after = async () => {
           for (const s of srcs) {
             if (s.pane === 'local') await invoke('remove_local', { path: s.path, recursive: s.isDir });
-            else await invoke('remove_remote', { id: activeId, path: s.path, recursive: s.isDir });
+            else await invoke('remove_remote', { id: item.sessionId, path: s.path, recursive: s.isDir });
           }
         };
       }
@@ -587,10 +632,10 @@
     try {
       switch (item.kind) {
         case 'up':
-          await invoke('upload', { id: activeId, local: item.src, remote: item.dst, transferId: item.id, resume: item.resume });
+          await invoke('upload', { id: item.sessionId, local: item.src, remote: item.dst, transferId: item.id, resume: item.resume });
           break;
         case 'down':
-          await invoke('download', { id: activeId, remote: item.src, local: item.dst, transferId: item.id, resume: item.resume });
+          await invoke('download', { id: item.sessionId, remote: item.src, local: item.dst, transferId: item.id, resume: item.resume });
           break;
         case 'copy-local':
           await invoke('copy_local', { from: item.src, to: item.dst });
@@ -600,8 +645,8 @@
           const tmp = await invoke('temp_dir');
           const tp = joinPath(tmp, item.name);
           try {
-            await invoke('download', { id: activeId, remote: item.src, local: tp, transferId: item.id + ':d', resume: false });
-            await invoke('upload', { id: activeId, local: tp, remote: item.dst, transferId: item.id + ':u', resume: false });
+            await invoke('download', { id: item.sessionId, remote: item.src, local: tp, transferId: item.id + ':d', resume: false });
+            await invoke('upload', { id: item.sessionId, local: tp, remote: item.dst, transferId: item.id + ':u', resume: false });
           } finally {
             try { await invoke('remove_local', { path: tp, recursive: false }); } catch { /* best effort */ }
           }
@@ -664,7 +709,7 @@
   // ---------------------------------------------------------------- drag & drop
 
   function onDragStart(side, e, idx, evt) {
-    const p = side === 'local' ? local : remote;
+    const p = side === 'local' ? tab.local : tab.remote;
     const list = view(p);
     let chosen;
     if (p.sel.includes(list[idx].path)) {
@@ -710,7 +755,7 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (connectOpen || conflict || hostKeyPrompt) return;
     const side = focusPane || 'local';
-    const p = side === 'local' ? local : remote;
+    const p = side === 'local' ? tab.local : tab.remote;
     const list = view(p);
     const mod = evt.ctrlKey || evt.metaKey;
     switch (evt.key) {
@@ -739,7 +784,7 @@
         if (p.sel.length === 1) {
           const e = entryByPath(p, p.sel[0]);
           if (e.isDir) openEntry(side, e);
-          else if (side === 'remote' && activeId) pasteItems([{ pane: 'remote', path: e.path, name: e.name, isDir: false, size: e.size }], 'remote', 'local', 'copy');
+          else if (side === 'remote' && tab.sessionId) pasteItems([{ pane: 'remote', path: e.path, name: e.name, isDir: false, size: e.size }], 'remote', 'local', 'copy');
           else if (side === 'local') pasteItems([{ pane: 'local', path: e.path, name: e.name, isDir: false, size: e.size }], 'local', 'remote', 'copy');
         }
         break;
@@ -747,6 +792,12 @@
       case 'Backspace':
         evt.preventDefault();
         up(side);
+        break;
+      case 't':
+        if (mod) { evt.preventDefault(); connectOpen = true; }
+        break;
+      case 'w':
+        if (mod) { evt.preventDefault(); closeTab(activeTabId); }
         break;
       case 'a':
         if (mod) { evt.preventDefault(); p.sel = list.map((x) => x.path); }
@@ -810,7 +861,7 @@
 
   $effect(() => {
     invoke('list_sessions').then((list) => { sessions = list; }).catch(() => {});
-    invoke('home_dir').then((h) => { homeDir = h; }).catch(() => {});
+    invoke('home_dir').then((h) => { homeDir = h; homeRoot = h; const t0 = tabs[0]; if (t0 && !t0.local.path) loadLocal(h); }).catch(() => {});
     window.addEventListener('keydown', onKeydown);
     const closeMenu = () => closeCtx();
     window.addEventListener('mousedown', closeMenu);
@@ -823,7 +874,7 @@
 
 <div class="window">
   <div class="titlebar" data-tauri-drag-region>
-    <span class="title" data-tauri-drag-region>Skiff{active ? ` — ${active.id}` : ''}</span>
+    <span class="title" data-tauri-drag-region>Skiff{tab.sessionId ? ` — ${tab.label}` : ''}</span>
     <button class="tbtn" title="Transfer log" onclick={() => (logOpen = !logOpen)}>📋</button>
     <button class="tbtn" title="Transfers" onclick={() => (queueOpen = !queueOpen)}>⇅</button>
   </div>
@@ -832,7 +883,7 @@
     <aside class="sidebar">
       <div class="side-h">Servers</div>
       {#each sessions as s (s.id)}
-        <div class="side-item" class:active={s.id === activeId} onclick={() => connectSaved(s.id)}>
+        <div class="side-item" class:active={s.id === tab.sessionId} onclick={() => connectSaved(s.id)}>
           <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : '#0a84ff'}></span>
           <span>{s.id}</span>
           <span class="kind">{s.protocol.toUpperCase()}</span>
@@ -850,16 +901,25 @@
     </aside>
 
     <main class="main">
+      <div class="tabbar">
+        {#each tabs as t (t.id)}
+          <div class="tab" class:on={t.id === activeTabId} onclick={() => switchTab(t.id)} title={t.sessionId ? t.sessionId : 'No session — Ctrl+T to connect'}>
+            <span class="tlabel">{t.label}</span>
+            <button class="tclose" title="Close tab (Ctrl+W)" onclick={(e) => { e.stopPropagation(); closeTab(t.id); }}>✕</button>
+          </div>
+        {/each}
+        <button class="tnew" title="New connection (Ctrl+T)" onclick={() => (connectOpen = true)}>＋</button>
+      </div>
       <div class="panes">
         <div class="pane-col">
           <DirTree
             rootPath={homeRoot}
             rootLabel="Local"
-            currentPath={local.path}
+            currentPath={tab.local.path}
             enabled={!!homeRoot}
             listFn={(p) => invoke('list_local', { path: p })}
             onNavigate={(p) => {
-              histLocal = [...histLocal, local.path];
+              tab.histLocal = [...tab.histLocal, tab.local.path];
               loadLocal(p);
             }}
           />
@@ -870,11 +930,11 @@
           <DirTree
             rootPath="."
             rootLabel={active ? active.id : 'Remote'}
-            currentPath={remote.path}
+            currentPath={tab.remote.path}
             enabled={!!active}
-            listFn={(p) => invoke('list_remote', { id: activeId, path: p })}
+            listFn={(p) => invoke('list_remote', { id: tab.sessionId, path: p })}
             onNavigate={(p) => {
-              histRemote = [...histRemote, remote.path];
+              tab.histRemote = [...tab.histRemote, tab.remote.path];
               loadRemote(p);
             }}
           />
@@ -937,11 +997,11 @@
       {/if}
 
       <div class="status">
-        {#if selInfo(local).count > 1}
-          <span>{selInfo(local).count} selected ({fmtSize(selInfo(local).size)})</span>
+        {#if selInfo(tab.local).count > 1}
+          <span>{selInfo(tab.local).count} selected ({fmtSize(selInfo(tab.local).size)})</span>
         {/if}
-        {#if selInfo(remote).count > 1}
-          <span>{selInfo(remote).count} selected ({fmtSize(selInfo(remote).size)})</span>
+        {#if selInfo(tab.remote).count > 1}
+          <span>{selInfo(tab.remote).count} selected ({fmtSize(selInfo(tab.remote).size)})</span>
         {/if}
         <span>{running} active{totalSpeed ? ` · ${fmtSpeed(totalSpeed)}` : ''}</span>
         <span class="spacer"></span>
@@ -953,24 +1013,24 @@
 </div>
 
 {#snippet paneBlock(side)}
-  {@const p = side === 'local' ? local : remote}
+  {@const p = side === 'local' ? tab.local : tab.remote}
   {@const list = view(p)}
   <div class="pane">
     <div class="pane-head">
       <input
         class="pathbar"
-        value={pathDraft[side]}
-        oninput={(e) => (pathDraft[side] = e.currentTarget.value)}
+        value={tab.pathDraft[side]}
+        oninput={(e) => (tab.pathDraft[side] = e.currentTarget.value)}
         onkeydown={(e) => { if (e.key === 'Enter') gotoPath(side, pathDraft[side]); }}
         placeholder={side === 'local' ? 'path…' : 'remote path…'}
       />
       <button class="tbtn" title="Up" onclick={() => up(side)}>↑</button>
-      <button class="tbtn" title="Refresh" onclick={() => (side === 'local' ? loadLocal(local.path, true) : loadRemote(remote.path || '.', true))}>⟳</button>
+      <button class="tbtn" title="Refresh" onclick={() => (side === 'local' ? loadLocal(tab.local.path, true) : loadRemote(tab.remote.path || '.', true))}>⟳</button>
       <button class="tbtn" title="New folder (F7)" onclick={() => mkdir(side)}>＋</button>
       {#if side === 'local'}
-        <button class="tbtn wide" title="Upload selected (F5→paste, or drag)" onclick={() => pasteItems(local.entries.filter((e) => local.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'local', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'local', 'remote', 'copy')} disabled={!active}>⬆ Upload</button>
+        <button class="tbtn wide" title="Upload selected (F5→paste, or drag)" onclick={() => pasteItems(tab.local.entries.filter((e) => tab.local.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'local', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'local', 'remote', 'copy')} disabled={!active}>⬆ Upload</button>
       {:else}
-        <button class="tbtn wide" title="Download selected" onclick={() => pasteItems(remote.entries.filter((e) => remote.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'remote', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'remote', 'local', 'copy')} disabled={!active}>⬇ Download</button>
+        <button class="tbtn wide" title="Download selected" onclick={() => pasteItems(tab.remote.entries.filter((e) => tab.remote.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'remote', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'remote', 'local', 'copy')} disabled={!active}>⬇ Download</button>
       {/if}
       <span class="spacer"></span>
       <button class="tbtn sbtn" class:on={p.sort === 'name'} title="Sort by name" onclick={() => toggleSort(side, 'name')}>Name{p.sort === 'name' ? (p.asc ? '↑' : '↓') : ''}</button>
@@ -1019,7 +1079,7 @@
       {#if p.loading}
         <div class="row empty">Loading…</div>
       {:else if !list.length}
-        <div class="row empty">{side === 'remote' && !activeId ? 'Connect to a server to browse.' : 'Empty folder'}</div>
+        <div class="row empty">{side === 'remote' && !tab.sessionId ? 'Connect to a server to browse.' : 'Empty folder'}</div>
       {/if}
     </div>
     <div class="pane-foot">
@@ -1044,7 +1104,7 @@
     {/if}
     <button onclick={() => ctxAct((c) => mkdir(c.pane))}>New folder… (F7)</button>
     <button disabled={!clipboard} onclick={() => ctxAct((c) => paste(c.pane))}>Paste (Ctrl+V)</button>
-    <button onclick={() => ctxAct((c) => { const p = c.pane === 'local' ? local : remote; p.sel = view(p).map((x) => x.path); })}>Select all (Ctrl+A)</button>
+    <button onclick={() => ctxAct((c) => { const p = c.pane === 'local' ? tab.local : tab.remote; p.sel = view(p).map((x) => x.path); })}>Select all (Ctrl+A)</button>
     <button onclick={() => ctxAct(() => refreshAll())}>Refresh</button>
   </div>
 {/if}
@@ -1256,4 +1316,27 @@
   }
   .modal-actions button.primary { background: #0a84ff; border-color: #0a84ff; color: #fff; }
   .modal-actions button.primary:disabled { opacity: 0.4; cursor: default; }
+
+  .tabbar {
+    display: flex; align-items: center; gap: 4px; padding: 6px 8px 0;
+    border-bottom: 1px solid var(--border, #333); overflow-x: auto; flex: none;
+  }
+  .tab {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    font-size: 12px; border: 1px solid var(--border, #444); border-bottom: none;
+    border-radius: 8px 8px 0 0; cursor: pointer; color: var(--muted-foreground, #999);
+    background: transparent; white-space: nowrap; max-width: 200px; flex: none;
+  }
+  .tab.on { color: inherit; background: var(--accent, #2a2a2e); }
+  .tab .tlabel { overflow: hidden; text-overflow: ellipsis; }
+  .tclose {
+    border: none; background: none; color: var(--muted-foreground, #888); cursor: pointer;
+    font-size: 10px; padding: 1px 4px; border-radius: 4px; font-family: inherit; flex: none;
+  }
+  .tclose:hover { color: #ff5f57; background: var(--row-hover, rgba(255, 255, 255, 0.1)); }
+  .tnew {
+    border: 1px dashed var(--border, #444); background: none; color: var(--muted-foreground, #999);
+    cursor: pointer; font-size: 13px; padding: 4px 10px; border-radius: 8px; font-family: inherit; flex: none;
+  }
+  .tnew:hover { color: inherit; background: var(--accent, #2a2a2e); }
 </style>
