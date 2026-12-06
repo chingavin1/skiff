@@ -1,6 +1,7 @@
 <script>
   import { invoke } from '@tauri-apps/api/core';
   import Pane from './lib/Pane.svelte';
+  import DirTree from './lib/DirTree.svelte';
 
   let sessions = $state([]); // {id, kind}
   let activeId = $state(null);
@@ -18,6 +19,8 @@
   let status = $state('No connection — add a server to begin.');
 
   const active = $derived(sessions.find((s) => s.id === activeId) || null);
+
+  let homeRoot = $state('');
 
   function fmtSize(n) {
     if (n < 1024) return `${n} B`;
@@ -94,6 +97,7 @@
       histLocal = [];
       histRemote = [];
       const home = await invoke('home_dir');
+      homeRoot = home;
       await loadLocal(home);
       await loadRemote('.');
       status = `Connected to ${id}`;
@@ -230,9 +234,8 @@
 </script>
 
 <div class="window">
-  <div class="titlebar">
-    <span class="lights"><i class="light c"></i><i class="light m"></i><i class="light z"></i></span>
-    <span class="title">Skiff{active ? ` — ${active.id}` : ''}</span>
+  <div class="titlebar" data-tauri-drag-region>
+    <span class="title" data-tauri-drag-region>Skiff{active ? ` — ${active.id}` : ''}</span>
     <button class="tbtn" title="Transfers" onclick={() => (queueOpen = !queueOpen)}>⇅</button>
   </div>
 
@@ -274,23 +277,49 @@
       </div>
 
       <div class="panes">
-        <Pane
-          title="Local"
-          data={local}
-          fmtSize={fmtSize}
-          fmtTime={fmtTime}
-          onOpen={(e) => openEntry('local', e)}
-          onSelect={(i) => (local.sel = i)}
-        />
+        <div class="pane-col">
+          <DirTree
+            rootPath={homeRoot}
+            rootLabel="Local"
+            currentPath={local.path}
+            enabled={!!homeRoot}
+            listFn={(p) => invoke('list_local', { path: p })}
+            onNavigate={(p) => {
+              histLocal = [...histLocal, local.path];
+              loadLocal(p);
+            }}
+          />
+          <Pane
+            title="Local"
+            data={local}
+            fmtSize={fmtSize}
+            fmtTime={fmtTime}
+            onOpen={(e) => openEntry('local', e)}
+            onSelect={(i) => (local.sel = i)}
+          />
+        </div>
         <div class="splitter"></div>
-        <Pane
-          title={active ? `Remote · ${active.id}` : 'Remote'}
-          data={remote}
-          fmtSize={fmtSize}
-          fmtTime={fmtTime}
-          onOpen={(e) => openEntry('remote', e)}
-          onSelect={(i) => (remote.sel = i)}
-        />
+        <div class="pane-col">
+          <DirTree
+            rootPath="."
+            rootLabel={active ? active.id : 'Remote'}
+            currentPath={remote.path}
+            enabled={!!active}
+            listFn={(p) => invoke('list_remote', { id: activeId, path: p })}
+            onNavigate={(p) => {
+              histRemote = [...histRemote, remote.path];
+              loadRemote(p);
+            }}
+          />
+          <Pane
+            title={active ? `Remote · ${active.id}` : 'Remote'}
+            data={remote}
+            fmtSize={fmtSize}
+            fmtTime={fmtTime}
+            onOpen={(e) => openEntry('remote', e)}
+            onSelect={(i) => (remote.sel = i)}
+          />
+        </div>
       </div>
 
       {#if queueOpen}
