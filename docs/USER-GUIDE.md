@@ -86,6 +86,13 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
   files a connection under a sidebar group (ungrouped sessions list
   first). Drag sidebar rows to reorder; the order persists in
   `sessions.json`.
+- **ssh-agent (SFTP)**: tick "Use ssh-agent (Windows: Pageant)" to
+  authenticate with the keys your agent holds — every identity is
+  tried in order. Key files and passwords keep working as before.
+- **FTP character set**: for FTP sessions, the connect dialog offers a
+  charset dropdown (UTF-8 default, Latin-1, Windows-1252/1250,
+  Shift-JIS, GBK…). It applies to commands and directory listings;
+  pick the server's legacy charset if filenames look garbled.
 - **Auto-reconnect**: if the connection drops mid-transfer, Skiff holds
   the item, re-dials the session (up to 6 attempts, cancel-aware
   pause) and resumes downloads from the partial file. Uploads restart

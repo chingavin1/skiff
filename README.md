@@ -82,7 +82,10 @@ masks** (`*.log;!.git*` include/exclude) with per-session overrides
 filter listings, sync walks and find. Unfinished transfers survive a
 restart — Skiff offers to **resume the queue** on next launch
 (downloads resume where possible, uploads restart). Saved sessions
-organize into **sidebar groups** and reorder by drag.
+organize into **sidebar groups** and reorder by drag. SFTP can
+authenticate through **ssh-agent / Pageant**, and FTP sessions pick a
+**character set** (UTF-8, Latin-1, CP1250/1252, Shift-JIS, GBK…) for
+commands and listings.
 
 ## Features at a glance
 

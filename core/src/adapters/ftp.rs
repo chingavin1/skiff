@@ -35,6 +35,123 @@ pub struct FtpConfig {
     /// (behind some NATs / firewalls where passive fails).
     pub active: bool,
     pub password: String,
+    /// M6.3: character set for commands + listings (WHATWG label or
+    /// "latin-1"; None/"utf-8" = UTF-8 default).
+    pub encoding: Option<String>,
+}
+
+// ---------------------------------------------------------- M6.3 encodings
+
+/// ISO-8859-1 (Latin-1): identity mapping for bytes 0x00-0xFF. Hand-rolled
+/// because encoding_rs (WHATWG) maps ISO-8859-1 onto windows-1252.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Latin1Encoding;
+
+impl suppaftp::Encoding for Latin1Encoding {
+    fn decode(&self, bytes: &[u8]) -> String {
+        bytes.iter().map(|&b| b as char).collect()
+    }
+    fn encode(&self, text: &str) -> std::io::Result<Vec<u8>> {
+        text.chars()
+            .map(|c| {
+                u8::try_from(c).map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "character not representable in ISO-8859-1",
+                    )
+                })
+            })
+            .collect()
+    }
+}
+
+/// suppaftp [`suppaftp::Encoding`] backed by an encoding_rs (WHATWG) codec:
+/// windows-1252, windows-1250, shift_jis, gbk, ...
+/// Stores only the label and re-looks-up the codec per call — encoding_rs
+/// hands out references whose lifetime we'd otherwise have to own.
+#[derive(Debug, Clone)]
+pub struct RsEncoding {
+    label: String,
+}
+
+impl RsEncoding {
+    /// None when `label` is not a known WHATWG/IANA charset label.
+    pub fn for_label(label: &str) -> Option<Self> {
+        encoding_rs::Encoding::for_label(label.as_bytes())?;
+        Some(Self {
+            label: label.to_string(),
+        })
+    }
+}
+
+impl suppaftp::Encoding for RsEncoding {
+    fn decode(&self, bytes: &[u8]) -> String {
+        match encoding_rs::Encoding::for_label(self.label.as_bytes()) {
+            Some(enc) => enc.decode(bytes).0.into_owned(),
+            // Unreachable: validated at construction.
+            None => String::from_utf8_lossy(bytes).into_owned(),
+        }
+    }
+    fn encode(&self, text: &str) -> std::io::Result<Vec<u8>> {
+        match encoding_rs::Encoding::for_label(self.label.as_bytes()) {
+            Some(enc) => {
+                let (cow, _encoded, had_unmappable) = enc.encode(text);
+                if had_unmappable {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "text contains characters this charset cannot represent",
+                    ))
+                } else {
+                    Ok(cow.into_owned())
+                }
+            }
+            None => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "unknown charset",
+            )),
+        }
+    }
+}
+
+/// Concrete encoding enum — suppaftp's `set_encoding` wants
+/// `impl Encoding + 'static`, so this cannot be a `Box<dyn Encoding>`.
+#[derive(Debug, Clone)]
+pub enum FtpEncoding {
+    Utf8,
+    Latin1(Latin1Encoding),
+    Rs(RsEncoding),
+}
+
+impl suppaftp::Encoding for FtpEncoding {
+    fn decode(&self, bytes: &[u8]) -> String {
+        match self {
+            FtpEncoding::Utf8 => suppaftp::Utf8Encoding.decode(bytes),
+            FtpEncoding::Latin1(e) => e.decode(bytes),
+            FtpEncoding::Rs(e) => e.decode(bytes),
+        }
+    }
+    fn encode(&self, text: &str) -> std::io::Result<Vec<u8>> {
+        match self {
+            FtpEncoding::Utf8 => suppaftp::Utf8Encoding.encode(text),
+            FtpEncoding::Latin1(e) => e.encode(text),
+            FtpEncoding::Rs(e) => e.encode(text),
+        }
+    }
+}
+
+/// Map a user-facing charset label (case-insensitive) to an [`FtpEncoding`].
+/// None/empty/"utf-8" -> UTF-8; "latin-1"/"iso-8859-1" -> Latin-1; anything
+/// else is an encoding_rs WHATWG label (windows-1252, shift_jis, gbk, ...).
+pub fn make_encoding(label: Option<&str>) -> Result<FtpEncoding> {
+    match label.map(|s| s.trim().to_lowercase()).as_deref() {
+        None | Some("") | Some("utf-8") | Some("utf8") => Ok(FtpEncoding::Utf8),
+        Some("latin-1") | Some("latin1") | Some("iso-8859-1") => {
+            Ok(FtpEncoding::Latin1(Latin1Encoding))
+        }
+        Some(other) => RsEncoding::for_label(other)
+            .map(FtpEncoding::Rs)
+            .ok_or_else(|| ProtoError::Protocol(format!("unknown FTP character set: {other}"))),
+    }
 }
 
 fn ftp_err(e: FtpError) -> ProtoError {
@@ -96,6 +213,10 @@ impl FtpProto {
             ftp
         };
         let mut ftp = ftp;
+        // M6.3: character set for commands + listings (default UTF-8).
+        if let Some(label) = cfg.encoding.as_deref().filter(|l| !l.trim().is_empty()) {
+            ftp.set_encoding(make_encoding(Some(label))?).await;
+        }
         ftp.login(cfg.user.clone(), cfg.password.clone())
             .await
             .map_err(ftp_err)?;
@@ -353,5 +474,49 @@ mod tests {
         assert_eq!(normalize_host("[2001:db8::1]:21"), "[2001:db8::1]:21");
         assert_eq!(normalize_host("example.com"), "example.com");
         assert_eq!(normalize_host("192.168.1.10"), "192.168.1.10");
+    }
+}
+
+#[cfg(test)]
+mod encoding_tests {
+    use super::*;
+    use suppaftp::Encoding as _;
+
+    #[test]
+    fn latin1_identity() {
+        let e = Latin1Encoding;
+        assert_eq!(e.decode(&[0xE9, 0xE8]), "\u{e9}\u{e8}");
+        assert_eq!(e.encode("\u{e9}\u{e8}").unwrap(), vec![0xE9, 0xE8]);
+        assert!(e.encode("\u{20AC}").is_err()); // euro sign is not Latin-1
+    }
+
+    #[test]
+    fn windows_1252() {
+        let e = RsEncoding::for_label("windows-1252").expect("windows-1252");
+        assert_eq!(e.decode(&[0x92]), "\u{2019}"); // right single quote
+        assert_eq!(e.encode("\u{2019}").unwrap(), vec![0x92]);
+    }
+
+    #[test]
+    fn shift_jis_and_gbk() {
+        let sjis = RsEncoding::for_label("shift_jis").expect("shift_jis");
+        assert_eq!(sjis.decode(&[0x82, 0xA0]), "\u{3042}"); // hiragana a
+        let gbk = RsEncoding::for_label("gbk").expect("gbk");
+        assert_eq!(gbk.decode(&[0xD6, 0xD0]), "\u{4E2D}"); // CJK middle
+    }
+
+    #[test]
+    fn label_mapping() {
+        assert!(matches!(make_encoding(None).unwrap(), FtpEncoding::Utf8));
+        assert!(matches!(make_encoding(Some("UTF-8")).unwrap(), FtpEncoding::Utf8));
+        assert!(matches!(
+            make_encoding(Some("latin-1")).unwrap(),
+            FtpEncoding::Latin1(_)
+        ));
+        assert!(matches!(
+            make_encoding(Some("windows-1250")).unwrap(),
+            FtpEncoding::Rs(_)
+        ));
+        assert!(make_encoding(Some("klingon")).is_err());
     }
 }

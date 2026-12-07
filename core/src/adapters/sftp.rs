@@ -65,6 +65,63 @@ pub struct SftpConfig {
     /// Optional outbound proxy (M3-5): the SSH connection is dialled
     /// through a SOCKS5/HTTP-CONNECT tunnel.
     pub proxy: Option<crate::proxy::ProxyConfig>,
+    /// M6.2: authenticate with keys held by ssh-agent / Windows Pageant
+    /// instead of a key file or password.
+    pub use_agent: bool,
+}
+
+/// M6.2: type-erased agent client (connect_env / connect_pageant return
+/// different stream types; `dynamic()` boxes them).
+type DynAgent = russh::keys::agent::client::AgentClient<
+    Box<dyn russh::keys::agent::client::AgentStream + Send + Unpin + 'static>,
+>;
+
+/// M6.2: sign auth challenges with keys held by an ssh-agent / Pageant.
+/// russh's `auth::Signer` trait is designed for exactly this: it hands the
+/// `AgentIdentity` to `auth_sign`, which forwards to the agent.
+pub struct AgentSigner {
+    pub agent: DynAgent,
+}
+
+/// `Signer::Error` must implement `From<russh::SendError>`, which neither
+/// russh error type does on its own — hence this wrapper.
+#[derive(Debug)]
+pub enum AgentSignError {
+    Send(russh::SendError),
+    Agent(russh::keys::Error),
+}
+
+impl From<russh::SendError> for AgentSignError {
+    fn from(e: russh::SendError) -> Self {
+        AgentSignError::Send(e)
+    }
+}
+
+impl std::fmt::Display for AgentSignError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AgentSignError::Send(e) => write!(f, "{e}"),
+            AgentSignError::Agent(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl russh::Signer for AgentSigner {
+    type Error = AgentSignError;
+
+    fn auth_sign(
+        &mut self,
+        key: &russh::keys::agent::AgentIdentity,
+        hash_alg: Option<russh::keys::HashAlg>,
+        to_sign: Vec<u8>,
+    ) -> impl std::future::Future<Output = std::result::Result<Vec<u8>, Self::Error>> + Send {
+        async move {
+            self.agent
+                .sign_request(key, hash_alg, to_sign)
+                .await
+                .map_err(AgentSignError::Agent)
+        }
+    }
 }
 
 struct HostKeyHandler {
@@ -169,7 +226,50 @@ impl SftpProto {
             .map_err(|e| ProtoError::Protocol(format!("ssh handshake: {e}")))?
         };
 
-        if let Some(key_path) = &cfg.key_path {
+        if cfg.use_agent {
+            // M6.2: try every identity the agent holds, in order.
+            #[cfg(windows)]
+            let agent = russh::keys::agent::client::AgentClient::connect_pageant()
+                .await
+                .map_err(|e| ProtoError::Auth(format!("cannot reach Pageant: {e}")))?;
+            #[cfg(not(windows))]
+            let agent = russh::keys::agent::client::AgentClient::connect_env()
+                .await
+                .map_err(|e| {
+                    ProtoError::Auth(format!("cannot reach ssh-agent ($SSH_AUTH_SOCK): {e}"))
+                })?;
+            let mut signer = AgentSigner {
+                agent: agent.dynamic(),
+            };
+            let identities = signer
+                .agent
+                .request_identities()
+                .await
+                .map_err(|e| ProtoError::Auth(format!("agent identity list: {e}")))?;
+            if identities.is_empty() {
+                return Err(ProtoError::Auth("ssh-agent holds no identities".into()));
+            }
+            let mut ok = false;
+            for id in &identities {
+                if let russh::keys::agent::AgentIdentity::PublicKey { key, .. } = id {
+                    let auth = ssh
+                        .authenticate_publickey_with(cfg.user.clone(), key.clone(), None, &mut signer)
+                        .await
+                        .map_err(|e| ProtoError::Auth(format!("agent auth: {e}")))?;
+                    if auth.success() {
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+            if !ok {
+                return Err(ProtoError::Auth(format!(
+                    "server rejected all {} agent identities for {}",
+                    identities.len(),
+                    cfg.user
+                )));
+            }
+        } else if let Some(key_path) = &cfg.key_path {
             let key = russh::keys::load_secret_key(key_path, cfg.key_passphrase.as_deref())
                 .map_err(|e| {
                     ProtoError::Auth(format!("cannot load key {}: {e}", key_path.display()))

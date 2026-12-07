@@ -138,6 +138,12 @@ struct ConnectConfig {
     /// M6.4: sidebar group name (optional).
     #[serde(default)]
     group: Option<String>,
+    /// M6.2: authenticate SFTP with ssh-agent / Pageant keys.
+    #[serde(default)]
+    use_agent: bool,
+    /// M6.3: FTP character set label (None/"utf-8" = UTF-8).
+    #[serde(default)]
+    ftp_encoding: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -971,6 +977,12 @@ struct SavedSession {
     /// M6.4: sidebar group name. None = ungrouped.
     #[serde(default)]
     group: Option<String>,
+    /// M6.2: SFTP ssh-agent / Pageant auth.
+    #[serde(default)]
+    use_agent: bool,
+    /// M6.3: FTP character set label. None = UTF-8.
+    #[serde(default)]
+    ftp_encoding: Option<String>,
 }
 
 const KEYRING_SERVICE: &str = "skiff";
@@ -1248,6 +1260,8 @@ async fn connect_saved_session(
         proxy: entry.proxy,
         mask: entry.mask,
         group: entry.group,
+        use_agent: entry.use_agent,
+        ftp_encoding: entry.ftp_encoding,
     };
     connect_with(app, state, id, cfg, false).await
 }
@@ -1284,6 +1298,8 @@ async fn connect_with(
             proxy: config.proxy.clone(),
             mask: config.mask.clone().filter(|m| !m.trim().is_empty()),
             group: config.group.clone().filter(|m| !m.trim().is_empty()),
+            use_agent: config.use_agent,
+            ftp_encoding: config.ftp_encoding.clone().filter(|m| !m.trim().is_empty()),
             key_path: config.key_path.clone(),
             start_dir: config.start_dir.clone(),
             local_dir: config.local_dir.clone(),
@@ -1315,6 +1331,7 @@ async fn connect_with(
                     expected: expected.clone(),
                     captured: captured.clone(),
                 },
+                use_agent: config.use_agent,
             };
             match SftpProto::connect(&cfg).await {
                 Ok(p) => Arc::new(p),
@@ -1339,6 +1356,7 @@ async fn connect_with(
                 user: config.user.clone(),
                 password: secret.unwrap_or_default(),
                 active: config.active,
+                encoding: config.ftp_encoding.clone(),
             };
             Arc::new(FtpProto::connect(&cfg).await.map_err(|e| e.to_string())?)
         }

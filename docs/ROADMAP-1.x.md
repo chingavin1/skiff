@@ -104,11 +104,47 @@ applied in list + walk + find.
       their mask through reconnects.
 - Note: the `?mock=1` bridge lists canned data unfiltered (mask logic
       is core-unit-tested; mock fidelity for masks is a later nicety).
-- **6.2 ssh-agent** — russh agent auth (`Auth::Agent`), Pageant on
-  Windows; key files stay as-is.
-- **6.3 Encoding selection** — FTP character-set dropdown (UTF-8,
-  Latin-1, CP1250/1252, Shift-JIS, GBK…) per session; suppaftp
-  exposes encoding hooks — verify in vendored source first.
+### 6.2 ssh-agent — ✅ DONE (compile-verified)
+
+russh agent auth, Pageant on Windows; key files stay as-is.
+
+- [x] Library verification first (per roadmap rule): russh 0.66.1
+      exposes `AgentClient::connect_env()` (Unix) / `connect_pageant()`
+      (Windows) + `request_identities()` + `sign_request()`, and the
+      client's `authenticate_publickey_with(user, key, hash_alg, signer)`
+      accepts any `Signer`. Gotcha: the `Signer` trait is only public
+      via the crate-root re-export (`russh::Signer` — the `auth` module
+      itself is private), and `Signer::Error` must implement
+      `From<russh::SendError>`, which no russh error does — solved with
+      a small `AgentSignError` wrapper (Display included).
+- [x] `AgentSigner` + agent branch in the SFTP adapter: tries every
+      identity the agent holds, in order; clear errors for "no agent",
+      "no identities", "server rejected all identities".
+- [x] Plumbing: `SftpConfig.use_agent`, `ConnectConfig.use_agent`,
+      `SavedSession.use_agent` (serde default), connect-dialog
+      checkbox, reconnect carry-over.
+- Note: compile + type verified only — no live ssh-agent/sshd harness
+      in the container yet; a live agent-auth test is a follow-up.
+
+### 6.3 Encoding selection — ✅ DONE
+
+FTP character-set selection per session; suppaftp hooks verified in
+vendored source first (`AsyncFtpStream::set_encoding(impl Encoding)`
+applies to commands, LIST/NLST/MLSD lines, MLST/PWD replies).
+
+- [x] suppaftp ships only `Utf8Encoding` — added `encoding_rs` 0.8.44
+      (WHATWG codecs) behind an `RsEncoding` wrapper implementing
+      suppaftp's `Encoding` trait, plus a hand-rolled `Latin1Encoding`
+      (identity map; encoding_rs maps ISO-8859-1 onto windows-1252).
+- [x] `make_encoding(label)`: utf-8 / latin-1 / iso-8859-1 /
+      windows-1252 / windows-1250 / shift_jis / gbk / … — unknown
+      labels error cleanly.
+- [x] Per-session `ftp_encoding` (connect-dialog dropdown shown for
+      FTP), applied in `FtpProto::connect` before login; serde-default
+      schema; 4 unit tests (Latin-1 roundtrip + unmappable rejection,
+      CP1252 0x92→U+2019, Shift-JIS あ, GBK 中, label mapping).
+- Note: codec wrappers are unit-tested; a live FTP server with legacy
+      charset filenames is a follow-up.
 ### 6.4 Session organization — ✅ DONE
 
 Sidebar folders/groups, drag-to-reorder; sessions.json schema bump

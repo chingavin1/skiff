@@ -52,7 +52,7 @@
       settingsErr = String(e);
     }
   }
-  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', remember: true, active: false });
+  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
   let homeDir = $state('');
@@ -561,6 +561,8 @@
           startDir: form.startDir.trim() || null,
           mask: form.mask.trim() || null,
           group: form.group.trim() || null,
+          use_agent: form.useAgent,
+          ftp_encoding: form.ftpEncoding || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
@@ -573,7 +575,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     const sess = sessions.find((s) => s.id === id) || null;
     await openTabForSession(id, sess);
@@ -604,6 +606,8 @@
           startDir: form.startDir.trim() || null,
           mask: form.mask.trim() || null,
           group: form.group.trim() || null,
+          use_agent: form.useAgent,
+          ftp_encoding: form.ftpEncoding || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
@@ -615,7 +619,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     await openTabForSession(id, sessions.find((s) => s.id === id) || null);
     status = `Connected to ${id} (host key trusted)`;
@@ -2371,6 +2375,21 @@
 <label>Group (optional)
   <input type="text" bind:value={form.group} placeholder="e.g. Home, Work — groups the sidebar" />
 </label>
+{#if form.protocol === 'sftp'}
+<label class="chkline"><input type="checkbox" bind:checked={form.useAgent} /> Use ssh-agent (Windows: Pageant)</label>
+{/if}
+{#if form.protocol === 'ftp'}
+<label>FTP character set
+  <select bind:value={form.ftpEncoding}>
+    <option value="">UTF-8 (default)</option>
+    <option value="latin-1">Latin-1 (ISO-8859-1)</option>
+    <option value="windows-1252">Windows-1252</option>
+    <option value="windows-1250">Windows-1250</option>
+    <option value="shift_jis">Shift-JIS</option>
+    <option value="gbk">GBK</option>
+  </select>
+</label>
+{/if}
       <label>Host
         <input type="text" bind:value={form.host} placeholder="192.168.1.10" />
       </label>
