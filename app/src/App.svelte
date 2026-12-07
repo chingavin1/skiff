@@ -717,7 +717,7 @@
   }
 
   async function pasteItems(items, fromSide, toSide, mode) {
-    const target = toSide === 'local' ? local : remote;
+    const target = toSide === 'local' ? tab.local : tab.remote;
     // What already exists at the destination?
     const dstSet = new Set();
     try {
