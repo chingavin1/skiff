@@ -58,6 +58,50 @@
       status = `Speed limit failed: ${e}`;
     }
   }
+  let ql = $state(null); // {path, pane, dto, busy, err}
+  let qlBlobUrl = null;
+
+  async function loadQuickLook() {
+    if (!ql) return;
+    ql.busy = true;
+    ql.err = null;
+    if (qlBlobUrl) {
+      URL.revokeObjectURL(qlBlobUrl);
+      qlBlobUrl = null;
+    }
+    try {
+      const dto =
+        ql.pane === 'remote'
+          ? await invoke('quick_look', { id: tab.sessionId, path: ql.path })
+          : await invoke('quick_look_local', { path: ql.path });
+      if (dto.kind === 'image' || dto.kind === 'pdf') {
+        const bin = Uint8Array.from(atob(dto.data), (c) => c.charCodeAt(0));
+        const mime = dto.kind === 'pdf' ? 'application/pdf' : dto.mime;
+        qlBlobUrl = URL.createObjectURL(new Blob([bin], { type: mime }));
+        dto.blobUrl = qlBlobUrl;
+      }
+      ql.dto = dto;
+    } catch (e) {
+      ql.err = String(e);
+    }
+    ql.busy = false;
+  }
+
+  function openQuickLook(entry, pane) {
+    ql = { path: entry.path, pane, dto: null, busy: true, err: null };
+    loadQuickLook();
+  }
+
+  // Escape closes quick-look; arrow paging through the selection is a follow-up.
+  $effect(() => {
+    if (!ql) return;
+    const h = (e) => {
+      if (e.key === 'Escape') ql = null;
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  });
+
   let poolLimit = $state(2);
   let running = $state(0);
 
@@ -1552,6 +1596,7 @@
       <button onclick={() => ctxAct((c) => setClipboard('move', c.pane))}>Move (F6)</button>
       <button onclick={() => ctxAct((c) => renameItem(c.pane, c.entry))}>Rename (F2)</button>
       {#if ctx.pane === 'remote'}
+        <button onclick={() => ctxAct((c) => openQuickLook(c.entry, c.pane))}>Quick look</button>
         <button onclick={() => ctxAct((c) => openPerm(c.entry))}>Permissions…</button>
         {#if ctx.entry.isSymlink}
           <button onclick={() => ctxAct((c) => showLinkTarget(c.entry))}>Show target</button>
@@ -1572,6 +1617,33 @@
   </div>
 {/if}
 
+    {#if ql}
+      <div class="qlwrap" onclick={() => (ql = null)}>
+        <div class="modal qlmodal" onclick={(e) => e.stopPropagation()}>
+          <div class="queue-head">
+            Quick look — {ql.path}
+            {#if ql.dto && ql.dto.truncated}<span class="count">truncated</span>{/if}
+            <span class="spacer"></span>
+            <button class="tbtn" onclick={() => (ql = null)}>✕</button>
+          </div>
+          <div class="qlbody">
+            {#if ql.busy}
+              <div class="row empty">Loading…</div>
+            {:else if ql.err}
+              <div class="row empty">{ql.err}</div>
+            {:else if ql.dto.kind === 'text'}
+              <pre class="qlpre">{ql.dto.text}</pre>
+            {:else if ql.dto.kind === 'image'}
+              <img class="qlimg" src={ql.dto.blobUrl} alt={ql.path} />
+            {:else if ql.dto.kind === 'pdf'}
+              <iframe class="qlpdf" src={ql.dto.blobUrl} title={ql.path}></iframe>
+            {:else}
+              <div class="row empty">{ql.dto.message || 'No preview available.'}</div>
+            {/if}
+          </div>
+        </div>
+      </div>
+    {/if}
 {#if hostKeyPrompt}
   <div class="modal-backdrop">
     <div class="modal">
@@ -2001,5 +2073,43 @@
   .brrow:not(.bad) .brerr { color: var(--muted-foreground, #888); }
 .limin {
   width: 70px;
+}
+.qlwrap {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.qlmodal {
+  width: min(920px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+.qlbody {
+  overflow: auto;
+  padding: 8px 12px 12px;
+}
+.qlpre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.qlimg {
+  max-width: 100%;
+  max-height: 70vh;
+  display: block;
+  margin: 0 auto;
+}
+.qlpdf {
+  width: 100%;
+  height: 70vh;
+  border: 0;
 }
 </style>

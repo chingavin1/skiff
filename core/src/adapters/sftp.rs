@@ -19,6 +19,7 @@ use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
 use crate::count_io::{CountingReader, CountingWriter};
@@ -307,6 +308,25 @@ impl Proto for SftpProto {
             .await
             .map_err(sftp_err)?;
         Ok(())
+    }
+
+    async fn read_range(&self, path: &Path, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let session = self.session.lock().await;
+        let mut src = session
+            .open_with_flags(path_str(path), OpenFlags::READ)
+            .await
+            .map_err(sftp_err)?;
+        if offset > 0 {
+            src.seek(SeekFrom::Start(offset))
+                .await
+                .map_err(|e| proto_err("remote seek", e))?;
+        }
+        let mut buf = Vec::new();
+        src.take(len)
+            .read_to_end(&mut buf)
+            .await
+            .map_err(|e| ProtoError::Protocol(format!("sftp read_range: {e}")))?;
+        Ok(buf)
     }
 
     async fn download_progress(

@@ -513,6 +513,35 @@ impl Proto for WebdavProto {
         Err(Self::map_status("rename", code).unwrap())
     }
 
+    async fn read_range(&self, path: &Path, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let mut req = self.request(Method::GET, path);
+        if len > 0 {
+            let end = offset + len - 1;
+            req = req.header("Range", format!("bytes={offset}-{end}"));
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| ProtoError::Protocol(format!("webdav read_range: {e}")))?;
+        let code = resp.status();
+        let mut bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| ProtoError::Protocol(format!("webdav read_range: {e}")))?
+            .to_vec();
+        // 200 = the server ignored the Range: body is the whole file, so
+        // drop the prefix before truncating to `len`.
+        if code == StatusCode::OK && offset > 0 {
+            bytes = if offset >= bytes.len() as u64 {
+                Vec::new()
+            } else {
+                bytes[offset as usize..].to_vec()
+            };
+        }
+        bytes.truncate(len as usize);
+        Ok(bytes)
+    }
+
     async fn download_progress(
         &self,
         remote: &Path,

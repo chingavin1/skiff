@@ -125,6 +125,10 @@ export function installMock() {
         case 'walk_local':
         case 'walk_remote':
           return [];
+      case 'quick_look':
+        return { kind: 'text', text: 'mock preview\nline two\n', data: null, mime: null, size: 42, truncated: false, message: null };
+      case 'quick_look_local':
+        return { kind: 'text', text: 'local mock preview\n', data: null, mime: null, size: 21, truncated: false, message: null };
         case 'remote_find': {
           // Canned recursive results across the demo tree, glob-filtered
           // like the backend (* and ?, case-insensitive).

@@ -18,6 +18,7 @@ use suppaftp::list::ListParser;
 use suppaftp::tokio::AsyncFtpStream;
 use suppaftp::types::{FileType, FtpError};
 use tokio::io::AsyncSeekExt;
+use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
 use crate::count_io::{CountingReader, CountingWriter};
@@ -232,6 +233,24 @@ impl Proto for FtpProto {
             .await
             .map_err(ftp_err)?;
         Ok(())
+    }
+
+    async fn read_range(&self, path: &Path, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let mut ftp = self.ftp.lock().await;
+        ftp.transfer_type(FileType::Binary).await.map_err(ftp_err)?;
+        if offset > 0 {
+            ftp.resume_transfer(offset as usize).await.map_err(ftp_err)?;
+        }
+        let mut stream = ftp.retr_as_stream(path_str(path)).await.map_err(ftp_err)?;
+        let mut buf = Vec::new();
+        stream
+            .take(len)
+            .read_to_end(&mut buf)
+            .await
+            .map_err(|e| ProtoError::Protocol(format!("ftp read_range: {e}")))?;
+        // Reset REST so later transfers start clean (mirrors upload path).
+        let _ = ftp.resume_transfer(0).await;
+        Ok(buf)
     }
 
     async fn download_progress(

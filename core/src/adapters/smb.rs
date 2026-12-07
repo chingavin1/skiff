@@ -243,6 +243,19 @@ impl Proto for SmbProto {
         client.rename(tree, &a, &b).await.map_err(map_err)
     }
 
+    async fn read_range(&self, path: &Path, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let mut sess = self.session.lock().await;
+        let Session { client, tree } = &mut *sess;
+        let wire = wire_path(path);
+        let reader: FileReader = client
+            .open_file_reader(tree, &wire)
+            .await
+            .map_err(map_err)?;
+        let mut data = reader.read_at(offset, len).await.map_err(map_err)?;
+        data.truncate(len as usize);
+        Ok(data)
+    }
+
     async fn download_progress(
         &self,
         remote: &Path,

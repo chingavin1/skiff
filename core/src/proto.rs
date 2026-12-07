@@ -116,6 +116,14 @@ pub trait Proto: Send + Sync {
         Err(ProtoError::Unsupported("chmod".into()))
     }
 
+    /// Read up to `len` bytes starting at `offset` (quick-look previews,
+    /// ranged verification). Backends without ranged reads keep the
+    /// default: Unsupported.
+    async fn read_range(&self, path: &Path, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let _ = (path, offset, len);
+        Err(ProtoError::Unsupported("read_range".into()))
+    }
+
     /// Change owner/group. SFTP implements this where the server permits;
     /// other backends keep the default: Unsupported.
     async fn set_owner(&self, path: &Path, uid: Option<u32>, gid: Option<u32>) -> Result<()> {

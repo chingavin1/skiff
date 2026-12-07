@@ -11,6 +11,8 @@ pub fn run() {
         set_speed_limit,
         get_speed_limit,
         set_verify,
+        quick_look,
+        quick_look_local,
             home_dir,
             list_local,
             walk_local,
@@ -315,6 +317,190 @@ fn set_speed_limit(kbps: Option<u64>) -> Result<(), String> {
         .map(|k| Throttle::new(k.saturating_mul(1024)));
     *GLOBAL_LIMIT.lock().map_err(|e| e.to_string())? = throttle;
     Ok(())
+}
+
+/// Quick-look preview payload (M3-3): classify + head-read a file without
+/// a full download.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickLookDto {
+    /// "text" | "image" | "pdf" | "binary" | "too-large"
+    kind: String,
+    text: Option<String>,
+    /// base64 of the file head (images/PDFs).
+    data: Option<String>,
+    mime: Option<String>,
+    size: u64,
+    truncated: bool,
+    message: Option<String>,
+}
+
+const QL_TEXT_EXT: &[&str] = &[
+    "txt", "md", "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "config", "log", "csv",
+    "tsv", "sql", "sh", "bash", "zsh", "py", "rs", "js", "mjs", "cjs", "ts", "tsx", "jsx",
+    "svelte", "css", "scss", "html", "htm", "xml", "plist", "properties", "env", "gitignore",
+    "gitattributes", "dockerfile", "makefile", "mk", "cmake", "gradle", "c", "h", "cpp", "hpp",
+    "java", "go", "rb", "php", "pl", "lua", "diff", "patch",
+];
+const QL_IMG_EXT: &[(&str, &str)] = &[
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+    ("bmp", "image/bmp"),
+    ("ico", "image/x-icon"),
+    ("svg", "image/svg+xml"),
+];
+const QL_TEXT_HEAD: u64 = 256 * 1024;
+const QL_IMG_MAX: u64 = 10 * 1024 * 1024;
+const QL_PDF_MAX: u64 = 32 * 1024 * 1024;
+
+fn ql_ext(path: &str) -> String {
+    path.rsplit('.').next().unwrap_or("").to_lowercase()
+}
+
+/// Shared DTO builder: `head` is what the caller read (capped at the
+/// per-kind limit + 1 so truncation/oversize is detectable).
+fn ql_dto(size: u64, ext: &str, head: &[u8]) -> QuickLookDto {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let img = QL_IMG_EXT.iter().find(|(e, _)| *e == ext);
+    if img.is_none() && ext != "pdf" && !QL_TEXT_EXT.contains(&ext) {
+        return QuickLookDto {
+            kind: "binary".into(),
+            text: None,
+            data: None,
+            mime: None,
+            size,
+            truncated: false,
+            message: Some(format!("No preview — {size} bytes")),
+        };
+    }
+    if let Some((_, mime)) = img {
+        if head.len() as u64 > QL_IMG_MAX {
+            return QuickLookDto {
+                kind: "too-large".into(),
+                text: None,
+                data: None,
+                mime: None,
+                size,
+                truncated: false,
+                message: Some(format!("Image is {size} bytes — over the 10 MiB preview cap")),
+            };
+        }
+        return QuickLookDto {
+            kind: "image".into(),
+            text: None,
+            data: Some(STANDARD.encode(head)),
+            mime: Some(mime.to_string()),
+            size,
+            truncated: false,
+            message: None,
+        };
+    }
+    if ext == "pdf" {
+        if head.len() as u64 > QL_PDF_MAX {
+            return QuickLookDto {
+                kind: "too-large".into(),
+                text: None,
+                data: None,
+                mime: None,
+                size,
+                truncated: false,
+                message: Some(format!("PDF is {size} bytes — over the 32 MiB preview cap")),
+            };
+        }
+        return QuickLookDto {
+            kind: "pdf".into(),
+            text: None,
+            data: Some(STANDARD.encode(head)),
+            mime: Some("application/pdf".into()),
+            size,
+            truncated: false,
+            message: None,
+        };
+    }
+    // text
+    let truncated = head.len() as u64 > QL_TEXT_HEAD;
+    let shown = if truncated {
+        &head[..QL_TEXT_HEAD as usize]
+    } else {
+        head
+    };
+    QuickLookDto {
+        kind: "text".into(),
+        text: Some(String::from_utf8_lossy(shown).to_string()),
+        data: None,
+        mime: None,
+        size,
+        truncated,
+        message: None,
+    }
+}
+
+/// Read the first `n` bytes of a local file.
+fn read_head(path: &str, n: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut buf = vec![0u8; n as usize];
+    let mut got = 0usize;
+    while got < buf.len() {
+        match f.read(&mut buf[got..])? {
+            0 => break,
+            k => got += k,
+        }
+    }
+    buf.truncate(got);
+    Ok(buf)
+}
+
+/// Quick-look a remote file (M3-3): stat, classify by extension, head-read
+/// via ranged reads. No full download for text previews.
+#[tauri::command]
+async fn quick_look(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+) -> Result<QuickLookDto, String> {
+    let proto = proto_of(&state, &id).await?;
+    let p = Path::new(&path);
+    let entry = proto.stat(p).await.map_err(|e| e.to_string())?;
+    let ext = ql_ext(&path);
+    let cap = if QL_TEXT_EXT.contains(&ext.as_str()) {
+        QL_TEXT_HEAD + 1
+    } else if QL_IMG_EXT.iter().any(|(e, _)| *e == ext) {
+        QL_IMG_MAX + 1
+    } else if ext == "pdf" {
+        QL_PDF_MAX + 1
+    } else {
+        0
+    };
+    if cap == 0 {
+        return Ok(ql_dto(entry.size, &ext, &[]));
+    }
+    let head = proto.read_range(p, 0, cap).await.map_err(|e| e.to_string())?;
+    Ok(ql_dto(entry.size, &ext, &head))
+}
+
+/// Quick-look a local file (same classification, local reads).
+#[tauri::command]
+async fn quick_look_local(path: String) -> Result<QuickLookDto, String> {
+    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    let ext = ql_ext(&path);
+    let cap = if QL_TEXT_EXT.contains(&ext.as_str()) {
+        QL_TEXT_HEAD + 1
+    } else if QL_IMG_EXT.iter().any(|(e, _)| *e == ext) {
+        QL_IMG_MAX + 1
+    } else if ext == "pdf" {
+        QL_PDF_MAX + 1
+    } else {
+        0
+    };
+    if cap == 0 {
+        return Ok(ql_dto(meta.len(), &ext, &[]));
+    }
+    let head = read_head(&path, cap).map_err(|e| e.to_string())?;
+    Ok(ql_dto(meta.len(), &ext, &head))
 }
 
 /// Enable/disable opt-in SHA-256 verification of completed transfers.

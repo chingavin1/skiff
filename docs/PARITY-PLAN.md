@@ -219,8 +219,11 @@ parity in one build; compare-view resolves a 1000-file drift in < 5 s.
    global speed limit). Per-protocol streamed ranged re-reads (no temp file)
    and per-transfer checkboxes are follow-ups; verify-phase progress is not
    yet reported in the queue UI.
-3. Quick-look: text (ranged read + decode), images (native), PDF (ranged
-   read + webview); keyboard paged through selection.
+3. ✅ Quick-look — context menu on remote files: text (256 KiB head via
+   `Proto::read_range`, truncation flagged), images (10 MiB cap, blob URL),
+   PDFs (32 MiB cap, webview blob), binary fallback with size. Escape closes;
+   keyboard paging through a multi-selection is a follow-up. Local-pane
+   previews use `quick_look_local` (same classification, local reads).
 4. Remote edit: temp download → $EDITOR/$VISUAL (configurable) → detect save
    → re-upload with conflict check; "open with" external app (temp + launch).
 5. Proxy support (SOCKS5/HTTP CONNECT) for FTP/SFTP/WebDAV.
