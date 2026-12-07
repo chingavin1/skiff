@@ -248,7 +248,12 @@ throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
 ### M4 — packaging, trust, 1.0 (~2–3 weeks)
 1. Code signing: macOS Developer ID + notarization (needs Apple Developer
    account — user decision), Windows Authenticode cert (buy early).
-2. Tauri updater (signed update manifests per platform).
+2. ✅ (scaffold) Tauri updater — plugin + registration, signing keypair
+   generated (private key in ~/skiff-rc/keys/, never the repo), pubkey in
+   tauri.conf.json, Settings 'Check for updates' button (mock-verified).
+   Remaining: real endpoint (placeholder updates.invalid), signed 0.2.0
+   artifact, install-and-relaunch (tauri-plugin-process). Procedure in
+   docs/UPDATER.md.
 3. Installers: dmg (done) → msi/nsis (Windows), deb/rpm/AppImage (Linux);
    arm64 + x86_64 both.
 4. ✅ Settings window — gear button in the tab bar; settings.json in the config

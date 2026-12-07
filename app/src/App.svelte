@@ -23,6 +23,18 @@
     }
   }
 
+  let updateStatus = $state('');
+
+  async function checkUpdates() {
+    updateStatus = 'checking…';
+    try {
+      const r = await invoke('plugin:updater|check_update');
+      updateStatus = r && r.version ? `Update available: ${r.version}` : 'You are up to date.';
+    } catch (e) {
+      updateStatus = `Check failed: ${String(e).slice(0, 90)}`;
+    }
+  }
+
   async function saveSettings() {
     try {
       await invoke('set_settings', {
@@ -1753,6 +1765,10 @@
         Verify transfers by SHA-256 by default
       </label>
       {#if settingsErr}<p class="modal-p">{settingsErr}</p>{/if}
+      <div class="modal-p">
+        <button onclick={checkUpdates}>Check for updates</button>
+        {updateStatus ? ` — ${updateStatus}` : ''}
+      </div>
       <div class="modal-actions">
         <button onclick={() => (settingsOpen = false)}>Cancel</button>
         <button class="primary" onclick={saveSettings}>Save</button>

@@ -8,6 +8,7 @@ pub fn run() {
         .manage(Transfers::default())
         .manage(Finds::default())
         .manage(Edits::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // M4: apply persisted settings at startup (speed limit, verify default).
             if let Ok(s) = read_settings(&app.handle().clone()) {

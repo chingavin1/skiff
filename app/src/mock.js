@@ -125,6 +125,8 @@ export function installMock() {
         case 'walk_local':
         case 'walk_remote':
           return [];
+      case 'plugin:updater|check_update':
+        return { version: '0.2.0', note: 'mock update' };
       case 'get_settings':
         return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null };
       case 'set_settings':
