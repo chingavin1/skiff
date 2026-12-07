@@ -109,9 +109,23 @@ applied in list + walk + find.
 - **6.3 Encoding selection** — FTP character-set dropdown (UTF-8,
   Latin-1, CP1250/1252, Shift-JIS, GBK…) per session; suppaftp
   exposes encoding hooks — verify in vendored source first.
-- **6.4 Session organization** — sidebar folders/groups, drag-to-
-  reorder; sessions.json schema bump with `#[serde(default)]`
-  migration.
+### 6.4 Session organization — ✅ DONE
+
+Sidebar folders/groups, drag-to-reorder; sessions.json schema bump
+with `#[serde(default)]` migration.
+
+- [x] Schema: `SavedSession.group` (optional, serde default) +
+      `ConnectConfig.group`; old sessions.json files load unchanged,
+      reconnects carry the group over.
+- [x] Sidebar: grouped rendering (ungrouped first, then groups in
+      first-appearance order); "Group (optional)" field in the connect
+      dialog.
+- [x] Drag-to-reorder: HTML5 DnD on session rows, optimistic reorder +
+      `reorder_sessions` backend command (unknown ids keep their
+      relative order at the end).
+- Note: dragging across groups changes flat order, not membership —
+      a session keeps its group; per-session group *editing* for
+      already-saved sessions is a later nicety.
 ### 6.5 Queue persistence — ✅ DONE
 
 Unfinished transfers saved to the config dir; startup offers

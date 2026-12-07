@@ -52,7 +52,7 @@
       settingsErr = String(e);
     }
   }
-  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', remember: true, active: false });
+  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
   let homeDir = $state('');
@@ -560,6 +560,7 @@
           keyPath: form.keyPath.trim() || null,
           startDir: form.startDir.trim() || null,
           mask: form.mask.trim() || null,
+          group: form.group.trim() || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
@@ -572,7 +573,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     const sess = sessions.find((s) => s.id === id) || null;
     await openTabForSession(id, sess);
@@ -602,6 +603,7 @@
           keyPath: form.keyPath.trim() || null,
           startDir: form.startDir.trim() || null,
           mask: form.mask.trim() || null,
+          group: form.group.trim() || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
@@ -613,7 +615,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     await openTabForSession(id, sessions.find((s) => s.id === id) || null);
     status = `Connected to ${id} (host key trusted)`;
@@ -912,6 +914,45 @@
   async function dismissRestore() {
     restoreOffer = null;
     try { await invoke('save_queue', { data: '[]' }); } catch { /* ignore */ }
+  }
+
+  // --- M6.4 session organization -----------------------------------------
+  // Sidebar groups: sessions keep their flat sessions.json order; groups
+  // render in first-appearance order, ungrouped sessions first.
+  let sessionGroups = $derived.by(() => {
+    const groups = [];
+    const byName = new Map();
+    const ungrouped = [];
+    for (const s of sessions) {
+      const g = (s.group || '').trim();
+      if (!g) { ungrouped.push(s); continue; }
+      if (!byName.has(g)) {
+        const entry = { name: g, items: [] };
+        byName.set(g, entry);
+        groups.push(entry);
+      }
+      byName.get(g).items.push(s);
+    }
+    return [{ name: null, items: ungrouped }, ...groups].filter((g) => g.items.length);
+  });
+
+  let dragSessionId = null;      // script-level: synthetic-event friendly
+  let dragOverId = $state(null); // visual drop target
+
+  function sessionDragStart(s) { dragSessionId = s.id; }
+  function sessionDragOver(s, e) { e.preventDefault(); dragOverId = s.id; }
+  function sessionDragEnd() { dragSessionId = null; dragOverId = null; }
+  function sessionDrop(s, e) {
+    e.preventDefault();
+    const from = sessions.findIndex((x) => x.id === dragSessionId);
+    const to = sessions.findIndex((x) => x.id === s.id);
+    dragSessionId = null; dragOverId = null;
+    if (from < 0 || to < 0 || from === to) return;
+    const list = [...sessions];
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    sessions = list; // optimistic; backend confirms
+    invoke('reorder_sessions', { ids: list.map((x) => x.id) }).catch(() => {});
   }
 
   function pump() {
@@ -1635,13 +1676,21 @@
   <div class="body">
     <aside class="sidebar">
       <div class="side-h">Servers</div>
-      {#each sessions as s (s.id)}
-        <div class="side-item" class:active={s.id === tab.sessionId} onclick={() => connectSaved(s.id)}>
-          <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : '#0a84ff'}></span>
-          <span>{s.id}</span>
-          <span class="kind">{s.protocol.toUpperCase()}</span>
-          <button class="side-del" title="Forget this connection" onclick={(e) => { e.stopPropagation(); deleteSaved(s.id); }}>✕</button>
-        </div>
+      {#each sessionGroups as g (g.name || '__ungrouped__')}
+        {#if g.name}<div class="side-group" title="Session group">{g.name}</div>{/if}
+        {#each g.items as s (s.id)}
+          <div class="side-item" class:active={s.id === tab.sessionId} class:dragover={dragOverId === s.id}
+            draggable="true"
+            ondragstart={() => sessionDragStart(s)} ondragover={(e) => sessionDragOver(s, e)}
+            ondragleave={() => { if (dragOverId === s.id) dragOverId = null; }}
+            ondragend={sessionDragEnd} ondrop={(e) => sessionDrop(s, e)}
+            onclick={() => connectSaved(s.id)}>
+            <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : '#0a84ff'}></span>
+            <span>{s.id}</span>
+            <span class="kind">{s.protocol.toUpperCase()}</span>
+            <button class="side-del" title="Forget this connection" onclick={(e) => { e.stopPropagation(); deleteSaved(s.id); }}>✕</button>
+          </div>
+        {/each}
       {/each}
       {#if !sessions.length}
         <div class="side-empty">No servers yet</div>
@@ -2319,6 +2368,9 @@
       <label>Label (optional)
         <input type="text" bind:value={form.label} placeholder="my-nas" />
       </label>
+<label>Group (optional)
+  <input type="text" bind:value={form.group} placeholder="e.g. Home, Work — groups the sidebar" />
+</label>
       <label>Host
         <input type="text" bind:value={form.host} placeholder="192.168.1.10" />
       </label>
@@ -2374,6 +2426,8 @@
   .side-del:hover { color: #ff5f57; background: var(--row-hover, rgba(255, 255, 255, 0.1)); }
   .remember { display: flex; align-items: center; gap: 8px; }
   .remember input { width: auto; margin: 0; flex: none; }
+  .side-group { color: var(--muted-foreground, #888); font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; padding: 8px 14px 2px; }
+  .side-item.dragover { outline: 1px dashed var(--accent, #0a84ff); outline-offset: -1px; }
   .side-empty { color: var(--muted-foreground, #888); font-size: 12px; padding: 6px 14px; }
   .side-add {
     display: block; width: calc(100% - 20px); margin: 6px 10px; padding: 7px 10px;

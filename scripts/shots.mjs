@@ -244,5 +244,26 @@ console.log('discard click:', await clickText('.queue', 'Discard'));
 await sleep(500);
 console.log('banner gone:', await page.evaluate(() => ![...document.querySelectorAll('.qrow')].some((r) => r.textContent.includes('unfinished transfer'))));
 
+// --- M6.4 session groups + drag reorder ---
+console.log('sidebar groups:', await page.evaluate(() => {
+  const gh = [...document.querySelectorAll('.side-group')].map((g) => g.textContent.trim());
+  const rows = [...document.querySelectorAll('.side-item')].map((r) => r.querySelectorAll('span')[1].textContent);
+  return 'groups=[' + gh.join(',') + '] rows=[' + rows.join(',') + ']';
+}));
+await shot('sessions');
+console.log('drag reorder:', await page.evaluate(() => {
+  const rows = [...document.querySelectorAll('.side-item')];
+  if (rows.length < 2) return 'NEED-2-ROWS';
+  const ids = (els) => els.map((r) => r.querySelectorAll('span')[1].textContent).join(',');
+  const before = ids(rows);
+  rows[0].dispatchEvent(new Event('dragstart', { bubbles: true }));
+  rows[1].dispatchEvent(new Event('dragover', { bubbles: true, cancelable: true }));
+  rows[1].dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
+  return new Promise((res) => setTimeout(() => {
+    res('before=[' + before + '] after=[' + ids([...document.querySelectorAll('.side-item')]) + ']');
+  }, 300));
+}));
+console.log('dragover class cleared:', await page.evaluate(() => !document.querySelector('.side-item.dragover')));
+
 await browser.close();
 console.log('DONE');

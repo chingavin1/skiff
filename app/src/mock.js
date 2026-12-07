@@ -82,6 +82,19 @@ const SESSION = {
   keyPath: null,
   startDir: null,
   localDir: null,
+  group: 'Home',
+};
+
+const SESSION2 = {
+  id: 'web-host',
+  protocol: 'ftp',
+  host: '192.168.1.70',
+  port: 21,
+  user: 'demo',
+  keyPath: null,
+  startDir: null,
+  localDir: null,
+  group: 'Home',
 };
 
 /// Simulated transfer: ramps progress events over ~7s, then resolves.
@@ -154,7 +167,7 @@ export function installMock() {
       case 'home_dir':
           return HOME;
         case 'list_sessions':
-          return [SESSION];
+          return [SESSION, SESSION2];
         case 'list_local':
           return new Promise((r) => setTimeout(() => r((LOCAL_DIRS[args.path] || []).map((e) => ({ ...e, mode: e.isDir ? 0o755 : 0o644 }))), 80));
         case 'list_remote': {

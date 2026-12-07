@@ -82,6 +82,10 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
   and offered back on the next launch ("N unfinished transfers —
   Resume / Discard"). Downloads resume where the server allows;
   uploads restart.
+- **Session groups**: the connect dialog's "Group (optional)" field
+  files a connection under a sidebar group (ungrouped sessions list
+  first). Drag sidebar rows to reorder; the order persists in
+  `sessions.json`.
 - **Auto-reconnect**: if the connection drops mid-transfer, Skiff holds
   the item, re-dials the session (up to 6 attempts, cancel-aware
   pause) and resumes downloads from the partial file. Uploads restart

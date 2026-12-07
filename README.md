@@ -81,7 +81,8 @@ before overwrites). Recursive **remote find** in glob or regex mode
 masks** (`*.log;!.git*` include/exclude) with per-session overrides
 filter listings, sync walks and find. Unfinished transfers survive a
 restart — Skiff offers to **resume the queue** on next launch
-(downloads resume where possible, uploads restart).
+(downloads resume where possible, uploads restart). Saved sessions
+organize into **sidebar groups** and reorder by drag.
 
 ## Features at a glance
 

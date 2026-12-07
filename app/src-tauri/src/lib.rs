@@ -47,6 +47,7 @@ pub fn run() {
             disconnect_session,
             list_sessions,
             delete_session,
+            reorder_sessions,
             connect_saved_session,
             trust_host_key,
             list_remote,
@@ -134,6 +135,9 @@ struct ConnectConfig {
     /// global setting.
     #[serde(default)]
     mask: Option<String>,
+    /// M6.4: sidebar group name (optional).
+    #[serde(default)]
+    group: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -964,6 +968,9 @@ struct SavedSession {
     /// back to the global setting.
     #[serde(default)]
     mask: Option<String>,
+    /// M6.4: sidebar group name. None = ungrouped.
+    #[serde(default)]
+    group: Option<String>,
 }
 
 const KEYRING_SERVICE: &str = "skiff";
@@ -1098,6 +1105,23 @@ fn load_queue(app: tauri::AppHandle) -> Result<String, String> {
     std::fs::read_to_string(&p).map_err(|e| e.to_string())
 }
 
+/// M6.4: reorder saved sessions (sidebar drag-to-reorder). Ids missing
+/// from the list keep their relative order at the end.
+#[tauri::command]
+fn reorder_sessions(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), String> {
+    let list = read_sessions(&app)?;
+    let mut out: Vec<SavedSession> = Vec::with_capacity(list.len());
+    for id in &ids {
+        if let Some(s) = list.iter().find(|s| &s.id == id) {
+            out.push(s.clone());
+        }
+    }
+    for s in list.iter().filter(|s| !ids.iter().any(|i| i == &s.id)) {
+        out.push(s.clone());
+    }
+    write_sessions(&app, &out)
+}
+
 /// M6.1: effective mask spec for a listing — the session's own mask wins,
 /// else the global setting. None / blank = no filtering.
 fn effective_mask(app: &tauri::AppHandle, session_id: Option<&str>) -> Option<String> {
@@ -1223,6 +1247,7 @@ async fn connect_saved_session(
         active: false,
         proxy: entry.proxy,
         mask: entry.mask,
+        group: entry.group,
     };
     connect_with(app, state, id, cfg, false).await
 }
@@ -1258,6 +1283,7 @@ async fn connect_with(
             user: config.user.clone(),
             proxy: config.proxy.clone(),
             mask: config.mask.clone().filter(|m| !m.trim().is_empty()),
+            group: config.group.clone().filter(|m| !m.trim().is_empty()),
             key_path: config.key_path.clone(),
             start_dir: config.start_dir.clone(),
             local_dir: config.local_dir.clone(),
