@@ -7,6 +7,7 @@ pub mod adapters;
 pub mod count_io;
 pub mod proto;
 pub mod proxy;
+pub mod sync;
 pub mod throttle;
 pub mod session;
 pub mod transfer;

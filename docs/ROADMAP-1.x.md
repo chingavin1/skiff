@@ -1,0 +1,133 @@
+# Skiff 1.x roadmap — closing the gap with WinSCP / FileZilla / Cyberduck
+
+> Maintainer direction 2026-12-07: *"Plan to add all those missing
+> features and start implementing."* Scope source:
+> [GAP-ANALYSIS.md](GAP-ANALYSIS.md) section A (17 items). Previously
+> fenced items that were on that list (sync, automation/CLI,
+> localization, cloud) are now IN scope per this direction. Still out
+> (not on the list, no demand signal, outsized effort): VFS/mount,
+> tunnel manager, plugin API.
+>
+> Ground rules: every feature lands **core-first** (unit-tested in
+> `skiff-core`) → app wiring → mock-UI verification
+> (`scripts/shots.mjs`) → README/plan/docs update. OSS-only
+> dependencies, no paid services. Commits per feature, pushed.
+
+## M5 — daily-driver parity (the top five gaps)
+
+### 5.1 Folder sync & mirror — 🔨 IN PROGRESS
+WinSCP's flagship feature. Three modes over the existing pane pair:
+- **Mirror left→right** / **Mirror right→left** (one-way mirror,
+  target-only entries deleted, deepest-first, recursive)
+- **Two-way update** (copy both directions, newer mtime wins
+  conflicts, **never deletes**)
+
+Architecture:
+- `core/src/sync.rs` — pure plan engine: `plan(left, right, mode) ->
+  SyncPlan { copies, deletes }` over flat walked entry lists
+  (reuses `walk_local`/`walk_remote`). File identity = rel path;
+  sameness = size + mtime ±2 s (same tolerance as directory compare).
+  Directories are never copied as plan items (the transfer queue's
+  recursive expansion carries nesting) but ARE delete targets in
+  mirror mode (executor deletes deepest-first, recursive, tolerating
+  missing paths).
+- App: `make_sync_plan` command (thin wrapper) → the compare panel
+  grows a **Synchronize…** flow: mode picker → dry-run preview with
+  counts → confirmation modal → copies enqueue through the existing
+  transfer queue (pause/resume/limits/verify all apply), deletes run
+  after copies.
+- Safety: dry-run always; deletes only in explicit mirror modes;
+  two-way update is delete-free by construction.
+
+- [x] core engine + unit tests (this commit)
+- [ ] `make_sync_plan` command + DTO mapping
+- [ ] compare-panel Synchronize UI (mode picker, preview, confirm)
+- [ ] mock-UI verification + screenshot refresh
+- [ ] README/USER-GUIDE/FAQ updates
+
+### 5.2 Built-in text editor
+In-app editor modal (revisit of skipped M3-7, now justified by the
+gap analysis): temp copy (existing 8 MiB cap) → monospace textarea
+with line numbers → Save uploads through the transfer queue,
+Cancel/Discard cleans temp. Syntax highlighting is a later polish;
+correctness + conflict check first.
+
+### 5.3 Remote-edit backups
+WinSCP-style: before any overwrite upload (edit flow AND sync mirror),
+rename the remote target to `<name>.bak-YYYYMMDDHHMMSS` when the
+setting is on (default on). Core: `backup_name()` helper + tests;
+wired into edit_remote's upload path and the sync executor.
+
+### 5.4 "Open with" external app
+Context-menu action on remote files: temp download → spawn
+`xdg-open`/`open`/`start` (the terminal-spawn code from M3-4 already
+exists) → no upload-back. Small; completes the editing loop.
+
+### 5.5 Regex remote search
+Extend `remote_find`: mode selector (glob default / regex), optional
+path matching (FileZilla parity). Core: regex crate (already in the
+tree via other deps? verify — else add `regex`, pure Rust, OSS) with
+the existing glob path kept; invalid-regex errors surfaced in the UI.
+
+## M6 — power navigation & polish
+
+- **6.1 File masks/filters** — per-session + global include/exclude
+  masks (`*.log;!.git*` style), applied in list + walk + find.
+- **6.2 ssh-agent** — russh agent auth (`Auth::Agent`), Pageant on
+  Windows; key files stay as-is.
+- **6.3 Encoding selection** — FTP character-set dropdown (UTF-8,
+  Latin-1, CP1250/1252, Shift-JIS, GBK…) per session; suppaftp
+  exposes encoding hooks — verify in vendored source first.
+- **6.4 Session organization** — sidebar folders/groups, drag-to-
+  reorder; sessions.json schema bump with `#[serde(default)]`
+  migration.
+- **6.5 Queue persistence** — unfinished transfers saved to the
+  config dir; startup offers "resume N queued transfers".
+- **6.6 Stats + notifications** — speed graph in the transfers panel
+  (canvas sparkline, no dep) + completion OS notification/sound
+  (tauri-plugin-notification).
+
+## M7 — reach & automation
+
+- **7.1 OS integration** — shell context menus ("Copy path", "Open
+  with Skiff"), `skiff://` + protocol associations, drag-out to other
+  apps. Platform-specific installers carry the registration.
+- **7.2 `skiff-cli`** — headless binary reusing `skiff-core`:
+  `skiff-cli get/put/sync/ls` with session profiles (keychain-backed).
+  The differentiator FileZilla lacks; covers the old "scripting"
+  fence with a small safe surface (no arbitrary scripting).
+- **7.3 Customizable UI** — keymap config (shortcuts), theme tokens
+  (accent colors), optional toolbar toggles.
+- **7.4 Localization** — i18n extraction (hand-rolled `$t()` or
+  svelte-i18n), `en` baseline + first translation to prove the
+  pipeline.
+- **7.5 Portable/install breadth** — Windows portable zip, macOS
+  notarized DMG (needs the cert decision from SIGNING.md).
+
+## M8 — protocol breadth
+
+- **8.1 S3 backend** — the cloud 80/20: object-store adapter behind
+  the `Proto` trait (list/get/put/mkdir-as-prefix/delete), multipart
+  upload for large files, presigned URLs later. Biggest single
+  feature left; cyberduck parity starts here.
+- **8.2 More clouds as demanded** — GCS / Azure Blob / B2 (each a
+  new adapter; S3-compatible ones may reuse the 8.1 engine).
+- **8.3 SCP** — legacy; small adapter or documented "use SFTP".
+
+## Sequencing & effort (rough, single-dev pace)
+
+| Phase | Items | Effort | Notes |
+|---|---|---|---|
+| M5 | sync, editor, backups, open-with, regex find | ~2–3 wks | sync is the big one; rest are small |
+| M6 | masks, agent, encoding, sessions, queue, stats | ~2 wks | independent, any order |
+| M7 | OS integration, CLI, UI customization, i18n, portable | ~3 wks | CLI shares core with sync |
+| M8 | S3, more clouds, SCP | ~2–4 wks | S3 first; clouds demand-driven |
+
+Dependencies: 5.3 (backups) should land right after 5.1 so sync
+inherits it. 7.2 (CLI) is cleanest after 5.1 (sync engine reuse).
+Nothing here needs paid certs except 7.5 macOS notarization.
+
+## Status log
+
+- 2026-12-07: roadmap created; **5.1 core sync engine landed**
+  (`core/src/sync.rs`, unit-tested). App wiring next.

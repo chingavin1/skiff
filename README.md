@@ -115,7 +115,8 @@ are reported per adapter.
 | `core/` | Protocol-agnostic engine: `Proto` trait, capabilities, transfer I/O, adapters |
 | `app/` | Tauri 2 + Svelte desktop shell (commands, sessions, keychain) |
 | `spikes/` | M0 validation probes — each spike is a runnable binary or script |
-| `docs/` | [PARITY-PLAN.md](docs/PARITY-PLAN.md) (roadmap/status), [USER-GUIDE.md](docs/USER-GUIDE.md), [FAQ.md](docs/FAQ.md), [SIGNING.md](docs/SIGNING.md), [UPDATER.md](docs/UPDATER.md), GPG public key, screenshots |
+| `docs/` | [PARITY-PLAN.md](docs/PARITY-PLAN.md) (1.0 roadmap/status), [ROADMAP-1.x.md](docs/ROADMAP-1.x.md) (post-1.0 plan), [GAP-ANALYSIS.md](docs/GAP-ANALYSIS.md) (vs WinSCP/FileZilla/Cyberduck), [USER-GUIDE.md](docs/USER-GUIDE.md), [FAQ.md](docs/FAQ.md), [SIGNING.md](docs/SIGNING.md), [UPDATER.md](docs/UPDATER.md), GPG public key, screenshots |
+| `scripts/` | Build & QA tooling: `build-appimage.sh` (container recipe), `shots.mjs` (mock-UI screenshot driver) |
 
 ## Building & releases
 
