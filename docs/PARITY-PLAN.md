@@ -26,6 +26,10 @@ generic SSH tunnel manager, "keep remote up to date", plugin/extension API,
 full i18n (English-only for 1.0; string table extracted so translation is
 cheap later).
 
+Deliberately **out of scope** (decided, not missing): SCP — legacy
+protocol deprecated upstream in favour of SFTP; Skiff supports SFTP only
+(rationale in `docs/FAQ.md`). SMB1 — legacy and insecure, SMB2/3 only.
+
 ## 2. Gap analysis
 
 Legend: ✅ done · 🔶 partial · ❌ missing. Milestone = where it lands.
@@ -236,7 +240,11 @@ parity in one build; compare-view resolves a 1000-file drift in < 5 s.
    SFTP via russh connect_stream(tunnel), WebDAV via reqwest Proxy (socks feature);
    connect-dialog field persists with saved sessions. FTP deliberately excluded:
    suppaftp has no data-channel hook, so a control-only tunnel would bypass the proxy
-   for transfer bytes. Live-proxy verification pending (needs a real SOCKS5/HTTP proxy).
+   for transfer bytes. Live-proxy verification **done** (2026-12-07): SOCKS5 → SFTP 3/4 live
+   tests through a throwaway SOCKS5 proxy; HTTP proxy → WebDAV 6/6 through
+   a throwaway HTTP proxy (absolute-form forwarding — plain HTTP through a
+   proxy is not CONNECT). The 4th SFTP test (symlink) fails against
+   atmoz/sftp with or without the proxy; documented in `sftp_live.rs`.
 6. ✅ Auto-reconnect — connection-loss errors (keyword classifier, capped at 6
    attempts) hold the transfer, re-dial the session from its stored connect
    config (SessionRec), cancel-aware 2s pause, then retry: downloads resume

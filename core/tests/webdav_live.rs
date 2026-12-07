@@ -72,7 +72,10 @@ impl Harness {
 
     fn config(&self) -> WebdavConfig {
         WebdavConfig {
-            proxy: None,
+            // Live-proxy verification: set SKIFF_WEBDAV_PROXY=http://host:port
+            // to route the WebDAV client through an HTTP CONNECT proxy.
+            proxy: std::env::var("SKIFF_WEBDAV_PROXY").ok()
+                .and_then(|v| skiff_core::proxy::ProxyConfig::parse(&v).ok()),
             url: self.base.clone(),
             user: "skiff".into(),
             password: "skiff".into(),

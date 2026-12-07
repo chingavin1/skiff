@@ -7,6 +7,13 @@ them. A control-only proxy tunnel would silently bypass the proxy for
 the actual file bytes — worse than not offering it. SFTP and WebDAV
 support SOCKS5 and HTTP CONNECT proxies properly.
 
+**Why is there no SCP support?**
+SCP is a legacy protocol that modern OpenSSH has deprecated in favour
+of SFTP, and many current servers disable it outright. Skiff supports
+**SFTP** instead, which covers the same use case with better semantics
+(resume, atomic writes, key auth, agent auth). If you have a server that
+only speaks SCP, that server is the thing to upgrade.
+
 **Can I resume WebDAV uploads?**
 No. Range-based PUT silently truncates on some servers (spike-verified),
 so WebDAV uploads are whole-file by design. WebDAV *downloads* resume

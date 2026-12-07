@@ -341,7 +341,15 @@ AWS SigV4 on `hmac` + `sha2` + `reqwest` + `quick-xml`:
   streaming (unbuffered) part uploads.
 - **8.2 More clouds as demanded** — GCS / Azure Blob / B2 (each a
   new adapter; S3-compatible ones may reuse the 8.1 engine).
+  **Deferred — demand-driven.** Not scheduled for 1.x: the 8.1 engine
+  already covers every S3-compatible provider (MinIO, Ceph, Wasabi,
+  R2, B2's S3 endpoint), and GCS/Azure-native APIs wait for a real
+  request. Reopen when one arrives.
 - **8.3 SCP** — legacy; small adapter or documented "use SFTP".
+  **Resolved as documented decision:** no SCP adapter. Modern OpenSSH
+  deprecated `scp` in favour of SFTP, and the SFTP adapter already
+  covers the use case with better semantics (resume, atomic writes).
+  User-facing rationale lives in `docs/FAQ.md`.
 
 ## Sequencing & effort (rough, single-dev pace)
 
@@ -373,3 +381,8 @@ Nothing here needs paid certs except 7.5 macOS notarization.
   11 unit tests, connect dialog + saved sessions + EN/DE, mock-verified
   (`s3-connect.png`). M8.2 (more clouds) stays demand-driven; 8.3 (SCP)
   open.
+- 2026-12-07: **M8 closed / 1.x roadmap complete** — 8.2 deferred
+  (demand-driven; 8.1 engine covers S3-compatible clouds), 8.3 resolved
+  as documented no-SCP decision (FAQ entry). SOCKS5 proxy path
+  live-verified through a throwaway proxy (sftp_live); HTTP-CONNECT
+  verification status noted in PARITY-PLAN.
