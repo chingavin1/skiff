@@ -128,6 +128,10 @@ struct ConnectConfig {
     /// Used by SFTP and WebDAV; FTP/SMB ignore it (documented).
     #[serde(default)]
     proxy: Option<String>,
+    /// M6.1: per-session file mask spec (include;exclude). None = use the
+    /// global setting.
+    #[serde(default)]
+    mask: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -222,11 +226,17 @@ fn home_dir() -> String {
 }
 
 #[tauri::command]
-fn list_local(path: String) -> Result<Vec<EntryDto>, String> {
+fn list_local(app: tauri::AppHandle, path: String) -> Result<Vec<EntryDto>, String> {
+    let mask_set = effective_mask(&app, None).as_deref().map(skiff_core::mask::MaskSet::parse);
     let p = PathBuf::from(&path);
     let rd = std::fs::read_dir(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let mut out = Vec::new();
     for entry in rd.flatten() {
+        // M6.1: name-based mask filter (global setting).
+        let mname = entry.file_name().to_string_lossy().into_owned();
+        if !mask_set.as_ref().map_or(true, |m| m.matches(&mname)) {
+            continue;
+        }
         let Ok(md) = entry.metadata() else { continue };
         let modified_ms = md
             .modified()
@@ -264,7 +274,8 @@ fn list_local(path: String) -> Result<Vec<EntryDto>, String> {
 /// Recursive walk for folder transfers. Symlinked dirs are never followed
 /// (loop safety); limits keep huge trees from freezing the UI thread.
 #[tauri::command]
-fn walk_local(root: String, max_items: Option<u32>) -> Result<Vec<WalkItem>, String> {
+fn walk_local(app: tauri::AppHandle, root: String, max_items: Option<u32>) -> Result<Vec<WalkItem>, String> {
+    let mask_set = effective_mask(&app, None).as_deref().map(skiff_core::mask::MaskSet::parse);
     let limit = max_items.unwrap_or(5000) as usize;
     let mut out = Vec::new();
     let mut queue: Vec<(PathBuf, u32)> = vec![(PathBuf::from(&root), 0)];
@@ -286,6 +297,11 @@ fn walk_local(root: String, max_items: Option<u32>) -> Result<Vec<WalkItem>, Str
             };
             let is_link = ft.is_symlink();
             let is_dir = ft.is_dir();
+            // M6.1: masked entries (and whole subtrees) are skipped.
+            let wname = e.file_name().to_string_lossy().into_owned();
+            if !mask_set.as_ref().map_or(true, |m| m.matches(&wname)) {
+                continue;
+            }
             let size = if is_link {
                 0
             } else {
@@ -942,6 +958,10 @@ struct SavedSession {
     local_dir: Option<String>,
     #[serde(default)]
     proxy: Option<String>,
+    /// M6.1: per-session file mask spec (include;exclude). None = fall
+    /// back to the global setting.
+    #[serde(default)]
+    mask: Option<String>,
 }
 
 const KEYRING_SERVICE: &str = "skiff";
@@ -1007,6 +1027,9 @@ struct Settings {
     /// M5.3: rename a target to `<name>.bak-YYYYMMDDHHMMSS` (UTC) before
     /// an overwrite upload (edit flow + sync copies). Default ON.
     backup_before_edit: bool,
+    /// M6.1: global file mask spec (include;exclude) applied to listings,
+    /// walks and find. Sessions with their own mask win. None = show all.
+    masks: Option<String>,
 }
 
 impl Default for Settings {
@@ -1017,6 +1040,7 @@ impl Default for Settings {
             verify_default: false,
             default_proxy: None,
             backup_before_edit: true,
+            masks: None,
         }
     }
 }
@@ -1041,6 +1065,24 @@ fn write_settings(app: &tauri::AppHandle, settings: &Settings) -> Result<(), Str
     let p = settings_path(app)?;
     let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
     std::fs::write(&p, text).map_err(|e| e.to_string())
+}
+
+/// M6.1: effective mask spec for a listing — the session's own mask wins,
+/// else the global setting. None / blank = no filtering.
+fn effective_mask(app: &tauri::AppHandle, session_id: Option<&str>) -> Option<String> {
+    if let Some(id) = session_id {
+        if let Ok(sessions) = read_sessions(app) {
+            if let Some(s) = sessions.iter().find(|s| s.id == id) {
+                if let Some(m) = &s.mask {
+                    if !m.trim().is_empty() {
+                        return Some(m.clone());
+                    }
+                }
+            }
+        }
+    }
+    let cfg = read_settings(app).ok()?;
+    cfg.masks.filter(|m| !m.trim().is_empty())
 }
 
 #[tauri::command]
@@ -1149,6 +1191,7 @@ async fn connect_saved_session(
         // Active-mode choice isn't persisted with saved sessions yet.
         active: false,
         proxy: entry.proxy,
+        mask: entry.mask,
     };
     connect_with(app, state, id, cfg, false).await
 }
@@ -1183,6 +1226,7 @@ async fn connect_with(
             port: config.port,
             user: config.user.clone(),
             proxy: config.proxy.clone(),
+            mask: config.mask.clone().filter(|m| !m.trim().is_empty()),
             key_path: config.key_path.clone(),
             start_dir: config.start_dir.clone(),
             local_dir: config.local_dir.clone(),
@@ -1357,6 +1401,7 @@ async fn reconnect_session(
 
 #[tauri::command]
 async fn list_remote(
+    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     id: String,
     path: String,
@@ -1366,7 +1411,13 @@ async fn list_remote(
         .list(Path::new(&path))
         .await
         .map_err(|e| e.to_string())?;
-    Ok(sort_entries(entries).iter().map(to_dto).collect())
+    // M6.1: per-session mask wins, else the global setting.
+    let mask_set = effective_mask(&app, Some(&id)).as_deref().map(skiff_core::mask::MaskSet::parse);
+    Ok(sort_entries(entries)
+        .iter()
+        .map(to_dto)
+        .filter(|e| mask_set.as_ref().map_or(true, |m| m.matches(&e.name)))
+        .collect())
 }
 
 #[tauri::command]
@@ -1450,12 +1501,14 @@ async fn rename_remote(
 
 #[tauri::command]
 async fn walk_remote(
+    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     id: String,
     root: String,
     max_items: Option<u32>,
 ) -> Result<Vec<WalkItem>, String> {
     let proto = proto_of(&state, &id).await?;
+    let mask_set = effective_mask(&app, Some(&id)).as_deref().map(skiff_core::mask::MaskSet::parse);
     let limit = max_items.unwrap_or(5000) as usize;
     let mut out = Vec::new();
     let mut queue: Vec<(PathBuf, u32)> = vec![(Path::new(&root).to_path_buf(), 0)];
@@ -1470,6 +1523,10 @@ async fn walk_remote(
         for e in entries {
             if e.is_symlink {
                 continue; // loop safety + unreliable stats over some protocols
+            }
+            // M6.1: masked entries (and whole subtrees) are skipped.
+            if !mask_set.as_ref().map_or(true, |m| m.matches(&e.name)) {
+                continue;
             }
             out.push(WalkItem {
                 path: e.path.to_string_lossy().into_owned(),
@@ -1492,35 +1549,6 @@ async fn walk_remote(
 /// transfer cancel registry).
 #[derive(Default)]
 struct Finds(Mutex<HashMap<String, Arc<AtomicBool>>>);
-
-/// Iterative glob match over `*` and `?`, case-insensitive.
-fn glob_match(pattern: &str, name: &str) -> bool {
-    let p: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
-    let n: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
-    let (mut pi, mut ni) = (0usize, 0usize);
-    let mut star: Option<usize> = None;
-    let mut back = 0usize;
-    while ni < n.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == n[ni]) {
-            pi += 1;
-            ni += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            pi += 1;
-            back = ni;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            back += 1;
-            ni = back;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1612,6 +1640,8 @@ async fn remote_find(
     } else {
         None
     };
+    // M6.1: session mask also applies on top of the search pattern.
+    let mask_set = effective_mask(&app, Some(&id)).as_deref().map(skiff_core::mask::MaskSet::parse);
     let cancel = Arc::new(AtomicBool::new(false));
     finds.0.lock().unwrap().insert(find_id.clone(), cancel.clone());
 
@@ -1643,9 +1673,9 @@ async fn remote_find(
             }
             let hit = match &rx {
                 Some(r) => r.is_match(&e.name) || r.is_match(&e.path.to_string_lossy()),
-                None => glob_match(&pattern, &e.name),
+                None => skiff_core::mask::glob_match(&pattern, &e.name),
             };
-            if match_all || hit {
+            if (match_all || hit) && mask_set.as_ref().map_or(true, |m| m.matches(&e.name)) {
                 let modified_ms = e
                     .modified
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())

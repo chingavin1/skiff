@@ -85,8 +85,25 @@ invalid regex errors surface via the status line. Glob path untouched.
 
 ## M6 — power navigation & polish
 
-- **6.1 File masks/filters** — per-session + global include/exclude
-  masks (`*.log;!.git*` style), applied in list + walk + find.
+### 6.1 File masks/filters — ✅ DONE
+
+Per-session + global include/exclude masks (`*.log;!.git*` style),
+applied in list + walk + find.
+
+- [x] Core `mask.rs`: `MaskSet` (parse `;`-separated globs, `!` =
+      exclude, exclusions win), `glob_match` moved here from the app
+      crate so find + masks share one engine — 8 unit tests.
+- [x] Backend: `list_local`/`list_remote`/`walk_local`/`walk_remote`/
+      `remote_find` all filter by name; walks skip masked subtrees
+      entirely. `effective_mask` resolution: session mask wins, else
+      the global setting.
+- [x] Schema: `SavedSession.mask` + `Settings.masks`, both
+      `#[serde(default)]` — old files load unchanged.
+- [x] UI: global "File masks" input in Settings; "File masks (this
+      session)" input in the connect dialog; saved sessions carry
+      their mask through reconnects.
+- Note: the `?mock=1` bridge lists canned data unfiltered (mask logic
+      is core-unit-tested; mock fidelity for masks is a later nicety).
 - **6.2 ssh-agent** — russh agent auth (`Auth::Agent`), Pageant on
   Windows; key files stay as-is.
 - **6.3 Encoding selection** — FTP character-set dropdown (UTF-8,

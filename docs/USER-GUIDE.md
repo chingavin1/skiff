@@ -102,5 +102,10 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
 ## Settings
 
 Gear button (tab bar): editor command, global speed limit default,
-verify-by-default, default proxy, and update check. Stored in
+verify-by-default, default proxy, global **file masks**
+(`*.log;!.git*` — include/exclude globs applied to listings, sync
+walks and find; empty = show all), and update check. Stored in
 `settings.json` in the app config directory; sessions live beside it.
+Each session can carry its own mask instead: the connect dialog's
+"File masks (this session)" field wins over the global setting for
+that session's listings and walks.

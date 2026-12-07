@@ -193,7 +193,7 @@ export function installMock() {
       case 'plugin:updater|check_update':
         return { version: '0.2.0', note: 'mock update' };
       case 'get_settings':
-        return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true };
+        return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true, masks: null };
       case 'set_settings':
         return {};
       case 'open_with_remote':

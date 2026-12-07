@@ -9,6 +9,7 @@ pub mod proto;
 pub mod proxy;
 pub mod sync;
 pub mod backup;
+pub mod mask;
 pub mod throttle;
 pub mod session;
 pub mod transfer;

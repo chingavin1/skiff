@@ -43,6 +43,7 @@
           speedLimitKbps: settings.speedLimitKbps > 0 ? settings.speedLimitKbps : null,
           verifyDefault: !!settings.verifyDefault,
           backupBeforeEdit: settings.backupBeforeEdit !== false,
+          masks: settings.masks?.trim() || null,
           defaultProxy: settings.defaultProxy?.trim() || null,
         },
       });
@@ -51,7 +52,7 @@
       settingsErr = String(e);
     }
   }
-  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false });
+  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
   let homeDir = $state('');
@@ -558,6 +559,7 @@
           password: form.password || null,
           keyPath: form.keyPath.trim() || null,
           startDir: form.startDir.trim() || null,
+          mask: form.mask.trim() || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
@@ -570,7 +572,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     const sess = sessions.find((s) => s.id === id) || null;
     await openTabForSession(id, sess);
@@ -599,6 +601,7 @@
           password: form.password || null,
           keyPath: form.keyPath.trim() || null,
           startDir: form.startDir.trim() || null,
+          mask: form.mask.trim() || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
@@ -610,7 +613,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', remember: true, active: false };
     sessions = await invoke('list_sessions');
     await openTabForSession(id, sessions.find((s) => s.id === id) || null);
     status = `Connected to ${id} (host key trusted)`;
@@ -1990,6 +1993,9 @@
       <label>Default proxy (pre-fills new connections)
         <input type="text" bind:value={settings.defaultProxy} placeholder="socks5://127.0.0.1:1080" />
       </label>
+      <label>File masks (include;exclude — e.g. <code>*.log;!.git*</code>)
+        <input type="text" bind:value={settings.masks} placeholder="*.log;!.git* — empty = show all" />
+      </label>
       <label class="chkline">
         <input type="checkbox" bind:checked={settings.verifyDefault} />
         Verify transfers by SHA-256 by default
@@ -2267,6 +2273,9 @@
       <label>Start directory (remote, optional)
         <input type="text" bind:value={form.startDir} placeholder="/var/www" />
       </label>
+<label>File masks (this session)
+  <input type="text" bind:value={form.mask} placeholder="*.log;!.git* — empty = global" />
+</label>
       <label>Local folder (optional)
         <input type="text" bind:value={form.localDir} placeholder="~/Downloads" />
       </label>
