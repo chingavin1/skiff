@@ -262,7 +262,11 @@ throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
    startup + on save), verify-by-default, default proxy (stored; dialog
    pre-fill is a follow-up). Keys/logs sections land with those features.
 5. CI: full 3-OS × 2-arch matrix green + release artifacts auto-attached.
-6. Docs: user guide (connect, transfer, edit, permissions), FAQ.
+6. ✅ Docs — docs/USER-GUIDE.md (install, connect incl. proxy/host-key,
+   navigation, transfers incl. limits/verify/auto-reconnect, editing,
+   settings) + docs/FAQ.md (12 questions: FTP proxy exclusion, WebDAV
+   upload resume, SMB1, encodings, keychain, reconnect, sync fence,
+   verification, speed limits, edits, endpoint status, platforms).
 Acceptance: signed+notarized installs on all 3 OSes × 2 arches; updater
 moves 0.1 → 0.2 cleanly.
 

@@ -1,0 +1,85 @@
+# Skiff user guide
+
+Skiff is a dual-pane file transfer client for SFTP, FTP/FTPS, WebDAV and
+SMB2/3 — Windows, Linux and macOS. This guide covers connecting,
+navigating, transferring, editing and settings.
+
+## Installing
+
+- **Linux (RPM)**: `sudo dnf install Skiff-0.1.0-1.x86_64.rpm` (pulls
+  webkit2gtk-4.1/gtk3 automatically). Other Linux bundles (deb,
+  AppImage) and Windows installers (msi/nsis) ship with the release
+  matrix; macOS uses the signed dmg.
+- Updates: Settings → **Check for updates** (see `docs/UPDATER.md` for
+  the release procedure; the public update endpoint is not live yet).
+
+## Connecting
+
+1. **＋ New connection…** (tab bar, or Ctrl+T).
+2. Pick the protocol: **SFTP**, **FTP/FTPS**, **WebDAV**, **SMB**.
+3. Fill host, port (sensible defaults per protocol), user, password.
+   - **WebDAV**: the host field accepts a full URL
+     (`https://host/base`); a start directory is appended to it.
+   - **SFTP**: optionally use a private key file (+ passphrase) instead
+     of a password.
+   - **SMB**: the start-directory field carries the **share name**
+     (e.g. `Documents`); the session roots at the share.
+   - **Proxy** (SFTP/WebDAV): `socks5://host:port` or `http://host:port`.
+     FTP does not use the proxy field (see FAQ).
+4. **Connect.** First contact with an SFTP host shows its key
+   fingerprint — verify and accept; a later mismatch is a hard error
+   (possible MITM).
+5. Tick **Remember** to save the session: metadata goes to a local
+   config file, the password to the OS keychain (macOS Keychain /
+   Windows Credential Manager / Secret Service). Headless Linux without
+   a Secret Service still saves the session; you'll be prompted for the
+   password each connect.
+
+Saved sessions appear as chips; reconnecting re-uses stored credentials.
+
+## Working with files
+
+- **Two panes**: local (left) and remote (right). Double-click or
+  Enter to open directories; breadcrumb and directory tree for jumping
+  around. **Tabs** give independent sessions (Ctrl+T new, Ctrl+W close).
+- **Right-click** a file or folder for: download/upload, rename,
+  delete, mkdir, permissions (chmod/chown on SFTP), symlink, bulk
+  rename, compare, quick look, edit in editor. Multi-select with
+  Ctrl/Shift — bulk operations act on the whole selection.
+- **Remote find** (magnifier): recursive glob search (`*`, `?`) with
+  progress and cancel; results jump straight to the file.
+- **Compare**: diffs the local and remote directory of the current tab
+  (one-way apply, with confirmation — by design, Skiff never silently
+  two-way syncs).
+
+## Transfers
+
+- The **Transfers panel** queues everything with byte-level progress,
+  speed and ETA. Pause/resume/cancel per item; resume works mid-file
+  for SFTP/FTP/WebDAV downloads and SMB ( ranged reads); WebDAV uploads
+  are whole-file (honest limitation — see FAQ).
+- **Speed limit**: type a KB/s figure in the panel header (applies to
+  all transfers; empty = off). Also settable as a default in Settings.
+- **Verify**: toggle SHA-256 verification — after a transfer completes,
+  Skiff re-reads the remote side and compares size + hash; mismatches
+  fail the transfer loudly.
+- **Auto-reconnect**: if the connection drops mid-transfer, Skiff holds
+  the item, re-dials the session (up to 6 attempts, cancel-aware
+  pause) and resumes downloads from the partial file. Uploads restart
+  from zero (adapters have no append).
+
+## Editing
+
+- **Quick look**: preview text (256 KiB head), images and PDFs without
+  a full download (ranged reads; size caps apply).
+- **Edit in editor**: downloads the file to a temp copy (8 MiB cap),
+  opens it in your `$VISUAL`/`$EDITOR` (or the Settings editor command)
+  inside a terminal. When you're done: **Done — upload** re-uploads it
+  (skipped if the remote changed in the meantime — size+mtime conflict
+  check), **Discard** throws the temp copy away.
+
+## Settings
+
+Gear button (tab bar): editor command, global speed limit default,
+verify-by-default, default proxy, and update check. Stored in
+`settings.json` in the app config directory; sessions live beside it.
