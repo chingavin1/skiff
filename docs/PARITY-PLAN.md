@@ -235,7 +235,12 @@ parity in one build; compare-view resolves a 1000-file drift in < 5 s.
    connect-dialog field persists with saved sessions. FTP deliberately excluded:
    suppaftp has no data-channel hook, so a control-only tunnel would bypass the proxy
    for transfer bytes. Live-proxy verification pending (needs a real SOCKS5/HTTP proxy).
-6. Auto-reconnect with session resume (re-list, re-queue interrupted items).
+6. ✅ Auto-reconnect — connection-loss errors (keyword classifier, capped at 6
+   attempts) hold the transfer, re-dial the session from its stored connect
+   config (SessionRec), cancel-aware 2s pause, then retry: downloads resume
+   from the partial file, uploads restart (no append in adapters). 'transfer-
+   retry' event emitted; frontend tracks attempt count. Follow-ups: visible
+   retry badge on the transfer card, re-list after reconnect, live kill-test.
 7. Internal editor (stretch; only if external-editor flow feels weak).
 Acceptance: edit a remote config in $EDITOR and see it updated server-side;
 throttle a transfer to 5 MB/s; verify a 2 GB download by hash.

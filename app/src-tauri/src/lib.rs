@@ -79,14 +79,22 @@ static VERIFY_NEXT: AtomicBool = AtomicBool::new(false);
 
 // ---------------------------------------------------------------- sessions
 
+/// Per-session record: the live protocol handle plus the connect config
+/// used to establish it, so M3-6 auto-reconnect can re-dial without user
+/// input (the password rides along in memory only, same as during connect).
+struct SessionRec {
+    proto: Arc<dyn Proto>,
+    config: ConnectConfig,
+}
+
 #[derive(Default)]
-struct Sessions(Mutex<HashMap<String, Arc<dyn Proto>>>);
+struct Sessions(Mutex<HashMap<String, SessionRec>>);
 
 /// In-flight transfer cancel flags, keyed by the UI-assigned transfer id.
 #[derive(Default)]
 struct Transfers(Mutex<HashMap<String, Arc<AtomicBool>>>);
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct ConnectConfig {
     protocol: String, // "sftp" | "ftp"
@@ -174,7 +182,7 @@ async fn proto_of(state: &Sessions, id: &str) -> Result<Arc<dyn Proto>, String> 
         .lock()
         .unwrap()
         .get(id)
-        .cloned()
+        .map(|r| r.proto.clone())
         .ok_or_else(|| format!("no such session: {id}"))
 }
 
@@ -1067,7 +1075,11 @@ async fn connect_with(
         other => return Err(format!("unsupported protocol: {other}")),
     };
 
-    state.0.lock().unwrap().insert(id, proto);
+    state
+        .0
+        .lock()
+        .unwrap()
+        .insert(id, SessionRec { proto, config });
     Ok(())
 }
 
@@ -1075,6 +1087,54 @@ async fn connect_with(
 async fn disconnect_session(state: State<'_, Sessions>, id: String) -> Result<(), String> {
     state.0.lock().unwrap().remove(&id);
     Ok(())
+}
+
+/// M3-6: how many times a transfer is re-attempted after connection loss.
+const MAX_AUTO_RETRY: u32 = 6;
+
+/// M3-6: classify a transfer error as "connection lost" (vs a file-level
+/// error) so the runner can hold + auto-reconnect instead of failing hard.
+/// Keyword-based on the mapped error string: ProtoError has no Connection
+/// variant and adapter error text is the only signal here. Misclassification
+/// is cheap — the retry loop is capped.
+fn conn_loss(msg: &str) -> bool {
+    let m = msg.to_lowercase();
+    [
+        "connection reset",
+        "connection refused",
+        "connection aborted",
+        "connection closed",
+        "connection timed out",
+        "broken pipe",
+        "host unreachable",
+        "network is down",
+        "network unreachable",
+        "not connected",
+        "timed out",
+        "eof during transfer",
+        "ssh handshake",
+        "handshake failed",
+        "transport endpoint",
+    ]
+    .iter()
+    .any(|k| m.contains(k))
+}
+
+/// M3-6: re-dial a session from its stored connect config (connect_with
+/// replaces the map entry, so a successful re-dial swaps the live handle).
+async fn reconnect_session(
+    app: tauri::AppHandle,
+    state: State<'_, Sessions>,
+    id: String,
+) -> Result<(), String> {
+    let cfg = state
+        .0
+        .lock()
+        .unwrap()
+        .get(&id)
+        .map(|r| r.config.clone())
+        .ok_or_else(|| format!("no stored config for session: {id}"))?;
+    connect_with(app, state, id, cfg, false).await
 }
 
 #[tauri::command]
@@ -1563,7 +1623,8 @@ async fn download(
         .lock()
         .unwrap()
         .insert(transfer_id.clone(), flag.clone());
-    let result = download_inner(
+    let mut attempts = 0u32;
+    let mut result = download_inner(
         &app,
         &state,
         &id,
@@ -1573,6 +1634,37 @@ async fn download(
         &flag,
     )
     .await;
+    // M3-6: on connection loss, hold + auto-reconnect (capped) instead of
+    // failing hard. Downloads resume from the partial file; uploads restart
+    // (adapters have no append). Cancel-aware pause between attempts.
+    while let Err(ref e) = result {
+        if attempts >= MAX_AUTO_RETRY || flag.load(std::sync::atomic::Ordering::Relaxed) || !conn_loss(e) {
+            break;
+        }
+        attempts += 1;
+        let _ = app.emit(
+            "transfer-retry",
+            serde_json::json!({ "transferId": transfer_id, "name": remote.as_str(), "attempt": attempts }),
+        );
+        // Best-effort re-dial; if it fails the loop retries (capped).
+        let _ = reconnect_session(app.clone(), state.clone(), id.clone()).await;
+        for _ in 0..8 {
+            if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        result = download_inner(
+        &app,
+        &state,
+        &id,
+        &remote,
+        &local,
+        resume.unwrap_or(true),
+        &flag,
+    )
+            .await;
+    }
     transfers.0.lock().unwrap().remove(&transfer_id);
     result
 }
@@ -1645,7 +1737,8 @@ async fn upload(
         .lock()
         .unwrap()
         .insert(transfer_id.clone(), flag.clone());
-    let result = upload_inner(
+    let mut attempts = 0u32;
+    let mut result = upload_inner(
         &app,
         &state,
         &id,
@@ -1655,6 +1748,37 @@ async fn upload(
         &flag,
     )
     .await;
+    // M3-6: on connection loss, hold + auto-reconnect (capped) instead of
+    // failing hard. Downloads resume from the partial file; uploads restart
+    // (adapters have no append). Cancel-aware pause between attempts.
+    while let Err(ref e) = result {
+        if attempts >= MAX_AUTO_RETRY || flag.load(std::sync::atomic::Ordering::Relaxed) || !conn_loss(e) {
+            break;
+        }
+        attempts += 1;
+        let _ = app.emit(
+            "transfer-retry",
+            serde_json::json!({ "transferId": transfer_id, "name": remote.as_str(), "attempt": attempts }),
+        );
+        // Best-effort re-dial; if it fails the loop retries (capped).
+        let _ = reconnect_session(app.clone(), state.clone(), id.clone()).await;
+        for _ in 0..8 {
+            if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        result = upload_inner(
+        &app,
+        &state,
+        &id,
+        &local,
+        &remote,
+        resume.unwrap_or(true),
+        &flag,
+    )
+            .await;
+    }
     transfers.0.lock().unwrap().remove(&transfer_id);
     result
 }

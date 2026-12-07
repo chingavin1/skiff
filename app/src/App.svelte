@@ -1284,7 +1284,18 @@
       t.lastB = bytes;
       transfers = [...transfers];
     });
-    return () => { p.then((fn) => fn()); };
+    const pr = listen('transfer-retry', (ev) => {
+      const d = ev.payload;
+      const t = transfers.find((x) => x.id === d.transferId);
+      if (t) {
+        t.retry = d.attempt;
+        transfers = [...transfers];
+      }
+    });
+    return () => {
+      p.then((fn) => fn());
+      pr.then((fn) => fn());
+    };
   });
 
   $effect(() => {
