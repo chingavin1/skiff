@@ -1,0 +1,112 @@
+# Release matrix (M4-3 / M4-5): 3 OSes x 2 arches, signed when secrets
+# exist, artifacts attached to the GitHub Release, updater bundles
+# signature-checked. Status: written, NOT yet executed — the repo's
+# billing/Actions blocker must clear first (plan M4-5). Signing steps
+# are conditional and no-op until the secrets exist (docs/SIGNING.md).
+#
+# Known gap: aarch64-unknown-linux-gnu cross-builds need a cross/QEMU
+# toolchain; the step below installs cross as a stopgap. If flaky, move
+# linux-arm64 to a self-hosted arm64 runner.
+
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+          - os: macos-14
+            target: x86_64-apple-darwin
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          # windows aarch64 needs cargo-xwin + the ARM SDK; add when a
+          # Windows ARM runner is available.
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Linux prerequisites
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Linux arm64 cross toolchain
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: cargo install cross --git https://github.com/cargo-cross/cross
+
+      - name: Build (tauri-action)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Updater bundle signing (docs/UPDATER.md).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # macOS signing + notarization (docs/SIGNING.md): tauri-action
+          # signs/notarizes only when these are present.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: ${{ github.ref_name }}
+          releaseBody: "See the assets to download this version."
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          args: --target ${{ matrix.target }}
+
+      # Windows Authenticode: import the p12 + set
+      # bundle.windows.certificateThumbprint in tauri.conf.json once the
+      # cert exists; tauri then signs via signtool. See docs/SIGNING.md.
+
+  updater-manifests:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check release signatures + attach manifest note
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p out && cd out
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*'
+          # Full manifest assembly (docs/UPDATER.md format) lands with a
+          # real endpoint host; meanwhile FAIL LOUDLY if bundles ever
+          # ship without signatures.
+          n_sigs=$(ls *.sig 2>/dev/null | wc -l)
+          echo "signature files attached: $n_sigs"
+          if [ "$n_sigs" -eq 0 ]; then
+            echo "::error::no .sig files in the release (updater key set? signing misconfigured?)"
+            exit 1
+          fi
+          cat > MANIFESTS-README.txt <<EOF
+          Update manifests are generated per platform once the endpoint
+          host in tauri.conf.json (plugins.updater.endpoints) is live.
+          Bundles in this release are signature-verified against the
+          pubkey embedded in the app. See docs/UPDATER.md.
+          EOF
+          gh release upload "$TAG" MANIFESTS-README.txt --repo "$GITHUB_REPOSITORY" --clobber

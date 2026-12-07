@@ -246,22 +246,31 @@ Acceptance: edit a remote config in $EDITOR and see it updated server-side;
 throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
 
 ### M4 — packaging, trust, 1.0 (~2–3 weeks)
-1. Code signing: macOS Developer ID + notarization (needs Apple Developer
-   account — user decision), Windows Authenticode cert (buy early).
+1. ✅ (scaffold) Code signing — docs/SIGNING.md: exact purchases (Apple
+   Developer Program, OV/EV or Azure Trusted Signing cert), secret names,
+   plug-in points; release.yml passes signing env conditionally (no-op
+   until secrets exist). BLOCKED on user procurement + repo secrets.
 2. ✅ (scaffold) Tauri updater — plugin + registration, signing keypair
    generated (private key in ~/skiff-rc/keys/, never the repo), pubkey in
    tauri.conf.json, Settings 'Check for updates' button (mock-verified).
    Remaining: real endpoint (placeholder updates.invalid), signed 0.2.0
    artifact, install-and-relaunch (tauri-plugin-process). Procedure in
    docs/UPDATER.md.
-3. Installers: dmg (done) → msi/nsis (Windows), deb/rpm/AppImage (Linux);
-   arm64 + x86_64 both.
+3. 🔶 Installers — rpm built+tested locally (current RPM vehicle);
+   release.yml builds the full set per platform (dmg/app, deb/rpm/appimage,
+   nsis/msi) via tauri-action defaults; linux-arm64 via cross (stopgap,
+   noted in the workflow). Windows ARM runner + local deb/appimage builds
+   are follow-ups.
 4. ✅ Settings window — gear button in the tab bar; settings.json in the config
    dir (same pattern as sessions.json). Wired: editor command (overrides
    $VISUAL/$EDITOR for remote edit), global speed limit (KB/s, applied at
    startup + on save), verify-by-default, default proxy (stored; dialog
    pre-fill is a follow-up). Keys/logs sections land with those features.
-5. CI: full 3-OS × 2-arch matrix green + release artifacts auto-attached.
+5. 🔶 CI — release.yml written + YAML-validated (macos-14 arm64/x86,
+   ubuntu-22.04 x86_64/aarch64-cross, windows-latest x86_64; conditional
+   signing; signature-check job that fails loudly). Execution blocked on
+   the repo billing/Actions issue; ci.yml (core checks, 3 OS) already
+   exists from earlier milestones.
 6. ✅ Docs — docs/USER-GUIDE.md (install, connect incl. proxy/host-key,
    navigation, transfers incl. limits/verify/auto-reconnect, editing,
    settings) + docs/FAQ.md (12 questions: FTP proxy exclusion, WebDAV
