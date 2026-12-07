@@ -1,0 +1,141 @@
+// Screenshot driver for README/docs images — runs the mock UI (?mock=1)
+// in headless Chromium and captures each state. Lives outside the repo
+// tree (target-c/shots) on purpose; outputs land in docs/screenshots/.
+import puppeteer from 'puppeteer-core';
+import fs from 'fs';
+
+const URL = 'http://localhost:8123/?mock=1';
+const OUT = '/work/docs/screenshots';
+const EXE = ['/usr/lib64/chromium-browser/headless_shell', '/usr/bin/chromium-headless', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+  .find((p) => fs.existsSync(p));
+if (!EXE) { console.error('NO_CHROMIUM'); process.exit(2); }
+console.log('EXE', EXE);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const browser = await puppeteer.launch({
+  executablePath: EXE,
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--hide-scrollbars',
+         '--force-color-profile=srgb', '--font-render-hinting=none'],
+});
+const page = await browser.newPage();
+await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+page.on('pageerror', (e) => {
+  const s = String(e);
+  if (!s.includes('effect_update_depth')) console.log('PAGE_ERR:', s.slice(0, 200));
+});
+
+async function shot(name) {
+  const p = `${OUT}/${name}.png`;
+  await page.screenshot({ path: p });
+  console.log('SHOT', name, fs.statSync(p).size);
+}
+
+async function clickText(scope, text) {
+  return page.evaluate((scope, text) => {
+    const root = document.querySelector(scope) || document;
+    const btns = [...root.querySelectorAll('button')].filter((b) => b.offsetParent !== null);
+    const el = btns.find((b) => b.textContent.includes(text));
+    if (el) { el.click(); return el.textContent.trim().slice(0, 40); }
+    return null;
+  }, scope, text);
+}
+
+// Fill dialog inputs by their unique placeholders (Svelte bind:value needs
+// an 'input' event after setting .value).
+async function fillDialog(vals) {
+  return page.evaluate((vals) => {
+    const byPh = {};
+    document.querySelectorAll('.modal-backdrop input').forEach((i) => {
+      if (i.placeholder) byPh[i.placeholder] = i;
+    });
+    const filled = [];
+    for (const [ph, text] of Object.entries(vals)) {
+      const input = byPh[ph];
+      if (input) {
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        filled.push(ph);
+      }
+    }
+    return filled;
+  }, vals);
+}
+
+// vite dev keeps an HMR websocket open, so never wait for networkidle.
+await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+await sleep(1500);
+
+// ---- connect-dialog.png (with the new Proxy field filled)
+console.log('side-add:', await clickText('body', 'New connection'));
+await sleep(500);
+console.log('filled:', await fillDialog({
+  'my-nas': 'skiff demo',
+  '192.168.1.10': '192.168.1.50',
+  'anonymous': 'demo',
+  'socks5://127.0.0.1:1080': 'socks5://127.0.0.1:1080',
+}));
+await sleep(300);
+await shot('connect-dialog');
+console.log('cancel:', await clickText('.modal-backdrop', 'Cancel'));
+await sleep(400);
+
+// ---- hero.png (connected dual pane via saved session)
+console.log('side-item:', await page.evaluate(() => {
+  const el = document.querySelector('.side-item');
+  if (el) { el.click(); return el.textContent.trim().slice(0, 40); }
+  return null;
+}));
+await sleep(1800);
+console.log('rows:', await page.evaluate(() => document.querySelectorAll('.row').length));
+await shot('hero');
+
+// ---- context-menu.png (right-click a remote file row)
+console.log('ctx row:', await page.evaluate(() => {
+  const r = [...document.querySelectorAll('.row')].find((x) => x.textContent.includes('install.sh'));
+  if (!r) return false;
+  const rect = r.getBoundingClientRect();
+  r.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: rect.left + 140, clientY: rect.top + 8,
+  }));
+  return true;
+}));
+await sleep(500);
+console.log('ctx visible:', await page.evaluate(() => !!document.querySelector('.ctx')));
+await shot('context-menu');
+
+// ---- transfers.png (menu Download → mid-ramp progress, Limit/Verify visible)
+console.log('dl item:', await clickText('.ctx', 'Download'));
+await sleep(2600);
+console.log('queue:', await page.evaluate(() => {
+  const rows = [...document.querySelectorAll('.qrow')].filter((r) => !r.className.includes('empty'));
+  if (!rows.length) return 'NO-ITEMS';
+  return 'ITEMS=' + rows.length + ': ' + rows.map((r) => r.textContent.replace(/\s+/g, ' ').trim().slice(0, 70)).join(' | ');
+}));
+await shot('transfers');
+
+// ---- tabs.png (second connection → two tabs)
+console.log('tnew:', await page.evaluate(() => {
+  const b = document.querySelector('button[title*="New connection"]');
+  if (b) { b.click(); return true; }
+  return false;
+}));
+await sleep(500);
+console.log('filled2:', await fillDialog({ '192.168.1.10': '192.168.1.51', 'anonymous': 'demo2' }));
+console.log('connect:', await clickText('.modal-backdrop', 'Connect'));
+await sleep(1800);
+console.log('tabs:', await page.evaluate(() => document.querySelectorAll('.tab').length));
+await shot('tabs');
+
+// ---- settings.png (gear → settings modal)
+console.log('gear:', await page.evaluate(() => {
+  const b = document.querySelector('button[title="Settings"]');
+  if (b) { b.click(); return true; }
+  return false;
+}));
+await sleep(600);
+console.log('settings modal:', await page.evaluate(() => document.body.textContent.includes('Editor command')));
+await shot('settings');
+
+await browser.close();
+console.log('DONE');
