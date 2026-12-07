@@ -12,6 +12,8 @@ import { emit } from '@tauri-apps/api/event';
 const NOW = Date.now();
 const DAY = 86400000;
 
+// M7.3: settings are stateful in mock mode so Save -> reopen round-trips.
+let mockSettings = { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true, masks: null, notifyOnComplete: true, accent: null, keymap: {}, showSyncBtn: true, showStatusBar: true };
 function e(name, path, isDir, size, ageDays) {
   return {
     name,
@@ -206,8 +208,9 @@ export function installMock() {
       case 'plugin:updater|check_update':
         return { version: '0.2.0', note: 'mock update' };
       case 'get_settings':
-        return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true, masks: null, notifyOnComplete: true };
+        return mockSettings;
       case 'set_settings':
+        mockSettings = { ...mockSettings, ...(args.settings || {}) };
         return {};
       case 'open_with_remote':
         return '/tmp/skiff-open-mock.txt';

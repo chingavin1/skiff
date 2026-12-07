@@ -268,5 +268,23 @@ console.log('dragover class cleared:', await page.evaluate(() => !document.query
 // --- M6.6 sparkline ---
 console.log('sparkline canvas:', await page.evaluate(() => { const c = document.querySelector('canvas.spark'); return c ? c.width + 'x' + c.height : 'NONE'; }));
 
+// --- M7.3 accent + keymap + toolbar toggles ---
+await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '\u2699'); b?.click(); });
+await sleep(300);
+await page.evaluate(() => { const sw = [...document.querySelectorAll('.swatch')].find(x => x.title === '#bf5af2'); sw?.click(); });
+console.log('accent var:', await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()));
+await page.evaluate(() => { const b = [...document.querySelectorAll('.km-rec')].find(x => x.textContent.trim() === 'Record'); b?.click(); });
+await page.keyboard.press('F4');
+await sleep(200);
+console.log('keymap row:', await page.evaluate(() => { const r = document.querySelector('.km-row'); return r ? r.textContent.replace(/\s+/g, ' ').trim() : 'NONE'; }));
+await page.evaluate(() => { const l = [...document.querySelectorAll('.chkline')].find(x => x.textContent.includes('Synchronize')); const cb = l?.querySelector('input'); if (cb) { cb.checked = false; cb.dispatchEvent(new Event('input', { bubbles: true })); cb.dispatchEvent(new Event('change', { bubbles: true })); } });
+await page.evaluate(() => { const b = [...document.querySelectorAll('.modal-actions button')].find(x => x.textContent.trim() === 'Save'); b?.click(); });
+await sleep(400);
+console.log('sync btn after save:', await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Synchronize')); return b ? (b.offsetParent === null ? 'hidden' : 'visible') : 'absent'; }));
+await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '\u2699'); b?.click(); });
+await sleep(300);
+console.log('toggle reloaded:', await page.evaluate(() => { const l = [...document.querySelectorAll('.chkline')].find(x => x.textContent.includes('Synchronize')); const cb = l?.querySelector('input'); return cb ? String(cb.checked) : 'NONE'; }));
+await page.evaluate(() => { const b = [...document.querySelectorAll('.modal-actions button')].find(x => x.textContent.trim() === 'Cancel'); b?.click(); });
+
 await browser.close();
 console.log('DONE');

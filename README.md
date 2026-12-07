@@ -95,6 +95,11 @@ with `--dry-run`) against session profiles shared with the GUI
 (config dir + OS keyring), so scripts can use the same servers without
 re-entering credentials.
 
+**Customizable UI**: accent color (picker + presets, applied via the
+`--accent` token), rebindable keyboard shortcuts (record-then-press,
+per-action reset) and toolbar toggles for the Synchronize button and
+status bar — all persisted in settings.json.
+
 ## Features at a glance
 
 | | |

@@ -122,6 +122,22 @@ prefer the env var). CLI-only profiles go in `cli-profiles.json` in
 the same config dir; sessions saved in the GUI are picked up
 automatically. Symlinks are skipped; sync caps at 5000 entries per
 side.
+
+## Customization (Settings)
+
+- **Accent color**: pick a color (or a preset swatch) to recolor the
+  app's highlights — primary buttons, drop targets, the speed
+  sparkline and more. "Default" restores the built-in blue. Changes
+  preview live and apply at startup.
+- **Keyboard shortcuts**: every action in the list (Rename, Copy,
+  Move, New folder, Delete, Open, Up, Connect, Close tab, Find,
+  Compare, Select all, Cut, Paste) shows its current shortcut. Press
+  **Record**, then press the keys you want (e.g. `Ctrl+Shift+R`);
+  `Esc` cancels recording. A rebound action's old shortcut stops
+  working — **Reset** restores the default. Arrow keys and Esc are
+  fixed.
+- **Toolbar toggles**: hide the *Synchronize…* button or the status
+  bar if you don't use them.
 - **Auto-reconnect**: if the connection drops mid-transfer, Skiff holds
   the item, re-dials the session (up to 6 attempts, cancel-aware
   pause) and resumes downloads from the partial file. Uploads restart

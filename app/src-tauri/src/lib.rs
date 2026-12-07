@@ -1055,6 +1055,15 @@ struct Settings {
     masks: Option<String>,
     /// M6.6: fire an OS notification when a transfer completes. Default on.
     notify_on_complete: bool,
+    /// M7.3: accent color for highlight elements (None = app default
+    /// #0a84ff). Applied as the --accent CSS variable.
+    accent: Option<String>,
+    /// M7.3: custom keyboard shortcuts (action id -> accelerator like
+    /// "Mod+Shift+F"). Empty = built-in defaults.
+    keymap: std::collections::HashMap<String, String>,
+    /// M7.3: toolbar toggles.
+    show_sync_btn: bool,
+    show_status_bar: bool,
 }
 
 impl Default for Settings {
@@ -1067,6 +1076,10 @@ impl Default for Settings {
             backup_before_edit: true,
             masks: None,
             notify_on_complete: true,
+            accent: None,
+            keymap: Default::default(),
+            show_sync_btn: true,
+            show_status_bar: true,
         }
     }
 }

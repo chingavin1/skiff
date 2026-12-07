@@ -14,6 +14,7 @@
   let settingsErr = $state('');
 
   async function openSettings() {
+    accentPick = settings.accent || '#0a84ff';
     try {
       settings = await invoke('get_settings');
       settingsErr = '';
@@ -46,6 +47,10 @@
           masks: settings.masks?.trim() || null,
           notifyOnComplete: settings.notifyOnComplete !== false,
           defaultProxy: settings.defaultProxy?.trim() || null,
+          accent: settings.accent || null,
+          keymap: settings.keymap || {},
+          showSyncBtn: settings.showSyncBtn !== false,
+          showStatusBar: settings.showStatusBar !== false,
         },
       });
       settingsOpen = false;
@@ -53,6 +58,68 @@
       settingsErr = String(e);
     }
   }
+
+  // --- M7.3 customization: accents, keymap, toolbar toggles --------------
+  const DEFAULT_KEYS = {
+    rename: 'F2', copy: 'F5', move: 'F6', mkdir: 'F7', delete: 'Delete',
+    open: 'Enter', up: 'Backspace', connect: 'Mod+t', closeTab: 'Mod+w',
+    find: 'Mod+f', compare: 'Mod+d', selectAll: 'Mod+a', cut: 'Mod+x', paste: 'Mod+v',
+  };
+  const KEY_ACTIONS = [
+    { id: 'rename', label: 'Rename' }, { id: 'copy', label: 'Copy' },
+    { id: 'move', label: 'Move (cut)' }, { id: 'mkdir', label: 'New folder' },
+    { id: 'delete', label: 'Delete' }, { id: 'open', label: 'Open / download' },
+    { id: 'up', label: 'Up directory' }, { id: 'connect', label: 'Connect' },
+    { id: 'closeTab', label: 'Close tab' }, { id: 'find', label: 'Find panel' },
+    { id: 'compare', label: 'Compare panels' }, { id: 'selectAll', label: 'Select all' },
+    { id: 'cut', label: 'Cut' }, { id: 'paste', label: 'Paste' },
+  ];
+  const ACCENT_PRESETS = ['#0a84ff', '#bf5af2', '#30d158', '#ff9f0a', '#ff453a', '#64d2ff'];
+  let accentPick = $state('#0a84ff');
+  let recordingAction = $state(null);
+
+  function accelOf(evt) {
+    const parts = [];
+    if (evt.ctrlKey || evt.metaKey) parts.push('Mod');
+    if (evt.shiftKey) parts.push('Shift');
+    if (evt.altKey) parts.push('Alt');
+    let k = evt.key;
+    if (k.length === 1) k = k.toLowerCase();
+    parts.push(k);
+    return parts.join('+');
+  }
+  function effectiveAccel(id) {
+    return (settings.keymap && settings.keymap[id]) || DEFAULT_KEYS[id] || '—';
+  }
+  function applyAccent(v) {
+    document.documentElement.style.setProperty('--accent', v || '#0a84ff');
+  }
+  function startRecording(id) {
+    recordingAction = id;
+    const h = (evt) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      window.removeEventListener('keydown', h, true);
+      if (evt.key !== 'Escape' && !['Control', 'Meta', 'Shift', 'Alt'].includes(evt.key)) {
+        settings.keymap = { ...(settings.keymap || {}), [id]: accelOf(evt) };
+      }
+      recordingAction = null;
+    };
+    window.addEventListener('keydown', h, true);
+  }
+  function resetKey(id) {
+    const km = { ...(settings.keymap || {}) };
+    delete km[id];
+    settings.keymap = km;
+  }
+
+  // Apply the saved accent once at startup (before the settings modal).
+  $effect(() => {
+    invoke('get_settings').then((s) => {
+      settings = s;
+      applyAccent(s.accent);
+    }).catch(() => {});
+  });
   let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
@@ -990,7 +1057,7 @@
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
-    ctx.strokeStyle = '#0a84ff';
+    ctx.strokeStyle = (getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#0a84ff');
     ctx.lineWidth = 2;
     ctx.stroke();
   }
@@ -1569,70 +1636,42 @@
   function onKeydown(evt) {
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (connectOpen || conflict || hostKeyPrompt) return;
+    if (connectOpen || conflict || hostKeyPrompt || settingsOpen) return;
     const side = focusPane || 'local';
     const p = side === 'local' ? tab.local : tab.remote;
     const list = view(p);
-    const mod = evt.ctrlKey || evt.metaKey;
-    switch (evt.key) {
-      case 'F2':
-        evt.preventDefault();
-        if (p.sel.length === 1) renameItem(side, entryByPath(p, p.sel[0]));
-        break;
-      case 'F5':
-        evt.preventDefault();
-        setClipboard('copy', side);
-        break;
-      case 'F6':
-        evt.preventDefault();
-        setClipboard('move', side);
-        break;
-      case 'F7':
-        evt.preventDefault();
-        mkdir(side);
-        break;
-      case 'Delete':
-        evt.preventDefault();
-        deleteItems(side);
-        break;
-      case 'Enter': {
-        evt.preventDefault();
+    // M7.3: keymap-driven dispatch — custom bindings (Settings →
+    // Keyboard shortcuts) override DEFAULT_KEYS; unbound keys fall through
+    // to the switch below (arrows / Escape).
+    const km = { ...DEFAULT_KEYS, ...(settings.keymap || {}) };
+    const byAccel = {};
+    for (const [act, accel] of Object.entries(km)) byAccel[accel] = act;
+    const fns = {
+      rename: () => { if (p.sel.length === 1) renameItem(side, entryByPath(p, p.sel[0])); },
+      copy: () => setClipboard('copy', side),
+      move: () => setClipboard('move', side),
+      mkdir: () => mkdir(side),
+      delete: () => deleteItems(side),
+      open: () => {
         if (p.sel.length === 1) {
           const e = entryByPath(p, p.sel[0]);
           if (e.isDir) openEntry(side, e);
           else if (side === 'remote' && tab.sessionId) pasteItems([{ pane: 'remote', path: e.path, name: e.name, isDir: false, size: e.size }], 'remote', 'local', 'copy');
           else if (side === 'local') pasteItems([{ pane: 'local', path: e.path, name: e.name, isDir: false, size: e.size }], 'local', 'remote', 'copy');
         }
-        break;
-      }
-      case 'Backspace':
-        evt.preventDefault();
-        up(side);
-        break;
-      case 't':
-        if (mod) { evt.preventDefault(); connectOpen = true; }
-        break;
-      case 'w':
-        if (mod) { evt.preventDefault(); closeTab(activeTabId); }
-        break;
-      case 'f':
-        if (mod) { evt.preventDefault(); tab.find.open = !tab.find.open; }
-        break;
-      case 'd':
-        if (mod) { evt.preventDefault(); tab.compare.open = !tab.compare.open; if (tab.compare.open) runCompare(); }
-        break;
-      case 'a':
-        if (mod) { evt.preventDefault(); p.sel = list.map((x) => x.path); }
-        break;
-      case 'c':
-        if (mod) { evt.preventDefault(); setClipboard('copy', side); }
-        break;
-      case 'x':
-        if (mod) { evt.preventDefault(); setClipboard('move', side); }
-        break;
-      case 'v':
-        if (mod) { evt.preventDefault(); paste(side); }
-        break;
+      },
+      up: () => up(side),
+      connect: () => { connectOpen = true; },
+      closeTab: () => closeTab(activeTabId),
+      find: () => { tab.find.open = !tab.find.open; },
+      compare: () => { tab.compare.open = !tab.compare.open; if (tab.compare.open) runCompare(); },
+      selectAll: () => { p.sel = list.map((x) => x.path); },
+      cut: () => setClipboard('move', side),
+      paste: () => paste(side),
+    };
+    const act = byAccel[accelOf(evt)];
+    if (act && fns[act]) { evt.preventDefault(); fns[act](); return; }
+    switch (evt.key) {
       case 'ArrowDown':
       case 'ArrowUp': {
         evt.preventDefault();
@@ -1735,7 +1774,7 @@
             ondragleave={() => { if (dragOverId === s.id) dragOverId = null; }}
             ondragend={sessionDragEnd} ondrop={(e) => sessionDrop(s, e)}
             onclick={() => connectSaved(s.id)}>
-            <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : '#0a84ff'}></span>
+            <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : 'var(--accent, #0a84ff)'}></span>
             <span>{s.id}</span>
             <span class="kind">{s.protocol.toUpperCase()}</span>
             <button class="side-del" title="Forget this connection" onclick={(e) => { e.stopPropagation(); deleteSaved(s.id); }}>✕</button>
@@ -1923,7 +1962,9 @@
             <label class="pool"><input type="checkbox" bind:checked={tab.compare.diffOnly} /> differences only</label>
             <button class="tbtn" title="Re-run the comparison" onclick={runCompare}>↻</button>
             <button class="tbtn wide" onclick={applyCompare} disabled={!tab.sessionId}>Make left like right →</button>
+            {#if settings?.showSyncBtn !== false}
             <button class="tbtn wide" onclick={openSync} disabled={!tab.sessionId}>Synchronize…</button>
+            {/if}
             <button class="tbtn" onclick={() => (tab.compare.open = false)}>✕</button>
           </div>
           <div class="findstatus">
@@ -1954,7 +1995,9 @@
         {/if}
         <span>{running} active{totalSpeed ? ` · ${fmtSpeed(totalSpeed)}` : ''}</span>
         <span class="spacer"></span>
+        {#if settings?.showStatusBar !== false}
         <span>{status}</span>
+        {/if}
         <span class="badge">0.1.0-dev</span>
       </div>
     </main>
@@ -2173,6 +2216,40 @@
         Back up files before overwriting (edit + sync) as <code>.bak-YYYYMMDDHHMMSS</code>
       </label>
 <label class="chkline"><input type="checkbox" bind:checked={settings.notifyOnComplete} /> Notify when a transfer completes</label>
+      <label class="chkline">
+        <input type="checkbox" bind:checked={settings.showSyncBtn} />
+        Show the Synchronize… button
+      </label>
+      <label class="chkline">
+        <input type="checkbox" bind:checked={settings.showStatusBar} />
+        Show the status bar
+      </label>
+      <label>Accent color
+        <span class="accent-row">
+          <input type="color" bind:value={accentPick} onchange={() => applyAccent(accentPick)} />
+          {#each ACCENT_PRESETS as c}
+            <button class="swatch" style:background={c} title={c} onclick={() => { accentPick = c; applyAccent(c); }}></button>
+          {/each}
+          <button onclick={() => { accentPick = '#0a84ff'; applyAccent(null); }}>Default</button>
+        </span>
+      </label>
+      <div class="km-box">
+        <h3>Keyboard shortcuts <span class="km-hint">— Record, then press the new keys (Esc cancels)</span></h3>
+        {#each KEY_ACTIONS as a}
+          <div class="km-row">
+            <span class="km-label">{a.label}</span>
+            <code class="km-accel">{recordingAction === a.id ? 'press keys…' : effectiveAccel(a.id)}</code>
+            {#if recordingAction === a.id}
+              <button class="km-rec on" onclick={() => (recordingAction = null)}>Cancel</button>
+            {:else}
+              <button class="km-rec" onclick={() => startRecording(a.id)}>Record</button>
+            {/if}
+            {#if settings.keymap && settings.keymap[a.id]}
+              <button onclick={() => resetKey(a.id)}>Reset</button>
+            {/if}
+          </div>
+        {/each}
+      </div>
       {#if settingsErr}<p class="modal-p">{settingsErr}</p>{/if}
       <div class="modal-p">
         <button onclick={checkUpdates}>Check for updates</button>
@@ -2494,6 +2571,16 @@
   .remember { display: flex; align-items: center; gap: 8px; }
   .remember input { width: auto; margin: 0; flex: none; }
   .spark { width: 160px; height: 32px; margin-left: 10px; vertical-align: middle; }
+  .accent-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .accent-row input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--border, #444); border-radius: 4px; background: none; }
+  .swatch { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.25); cursor: pointer; }
+  .km-box { margin-top: 10px; border-top: 1px solid var(--border, #333); padding-top: 8px; }
+  .km-box h3 { margin: 0 0 6px; font-size: 13px; }
+  .km-hint { color: var(--muted-foreground, #888); font-weight: normal; font-size: 11px; }
+  .km-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12px; }
+  .km-label { flex: 1; }
+  .km-accel { background: var(--row-hover, rgba(255, 255, 255, 0.06)); padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+  .km-rec.on { color: #ff9f0a; }
   .side-group { color: var(--muted-foreground, #888); font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; padding: 8px 14px 2px; }
   .side-item.dragover { outline: 1px dashed var(--accent, #0a84ff); outline-offset: -1px; }
   .side-empty { color: var(--muted-foreground, #888); font-size: 12px; padding: 6px 14px; }
@@ -2506,7 +2593,7 @@
   .tbtn.wide { width: auto; padding: 4px 10px; font-size: 12px; }
   .tbtn:disabled { opacity: 0.35; cursor: default; }
   .tbtn.sbtn { font-size: 11px; padding: 3px 7px; }
-  .tbtn.sbtn.on { color: #0a84ff; }
+  .tbtn.sbtn.on { color: var(--accent, #0a84ff); }
 
   .pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
   .pane-head {
@@ -2519,7 +2606,7 @@
     border: 1px solid var(--border, #444); border-radius: 6px;
   }
   .rows { flex: 1; overflow-y: auto; min-height: 120px; outline: none; }
-  .rows.dropok { background: rgba(10, 132, 255, 0.07); outline: 1px dashed #0a84ff; outline-offset: -2px; }
+  .rows.dropok { background: color-mix(in srgb, var(--accent, #0a84ff) 7%, transparent); outline: 1px dashed var(--accent, #0a84ff); outline-offset: -2px; }
   .row {
     display: flex; align-items: center; gap: 8px; padding: 4px 10px;
     font-size: 13px; cursor: default; user-select: none; border-radius: 6px; margin: 1px 4px;
@@ -2601,7 +2688,7 @@
     padding: 7px 16px; border-radius: 8px; border: 1px solid var(--border, #444);
     background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer;
   }
-  .modal-actions button.primary { background: #0a84ff; border-color: #0a84ff; color: #fff; }
+  .modal-actions button.primary { background: var(--accent, #0a84ff); border-color: var(--accent, #0a84ff); color: #fff; }
   .modal-actions button.primary:disabled { opacity: 0.4; cursor: default; }
 
   .tabbar {
@@ -2644,7 +2731,7 @@
   .cmpstat.s-same { color: var(--muted-foreground, #888); }
   .cmpstat.s-differs { color: #ffd60a; background: rgba(255, 214, 10, 0.12); }
   .cmpstat.s-left { color: #ff9f0a; background: rgba(255, 159, 10, 0.12); }
-  .cmpstat.s-right { color: #0a84ff; background: rgba(10, 132, 255, 0.15); }
+  .cmpstat.s-right { color: var(--accent, #0a84ff); background: color-mix(in srgb, var(--accent, #0a84ff) 15%, transparent); }
 
   .permgrid { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
   .permrow { display: flex; align-items: center; gap: 12px; }
@@ -2665,7 +2752,7 @@
     border-radius: 6px; background: transparent; color: inherit;
     font-size: 12px; cursor: pointer;
   }
-  .brmodes button.on { border-color: #0a84ff; color: #0a84ff; }
+  .brmodes button.on { border-color: var(--accent, #0a84ff); color: var(--accent, #0a84ff); }
   .brform { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
   .brform label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
   .brrow3 { display: flex; gap: 8px; }

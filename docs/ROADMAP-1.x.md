@@ -228,8 +228,37 @@ Headless binary reusing `skiff-core` (new workspace member `cli`):
   flow); no backup-before-overwrite in CLI sync (GUI has M5.3);
   SFTP/FTP/WebDAV CLI paths compile + unit verified only (no live
   servers in the build container).
-- **7.3 Customizable UI** — keymap config (shortcuts), theme tokens
-  (accent colors), optional toolbar toggles.
+### 7.3 Customizable UI — ✅ DONE
+
+Keymap config (shortcuts), theme tokens (accent colors), optional
+toolbar toggles.
+
+- **Accent color**: Settings → accent color (picker + 6 presets +
+  Default). Persisted as `accent` in settings.json; applied at startup
+  and live-previewed via the `--accent` CSS variable. The previously
+  hardcoded accent spots (primary buttons, drop targets, compare
+  status, rename-mode border, sparkline, non-SFTP session dot, active
+  tab) now read the token with `#0a84ff` fallbacks; the SFTP protocol
+  dot stays green (semantic, not accent). Two rgba() tints use
+  `color-mix()` (supported by all three Tauri webviews).
+- **Keymap**: the global shortcut handler is now keymap-driven —
+  `{...DEFAULT_KEYS, ...settings.keymap}` inverted to an
+  accelerator→action map covering 14 actions (rename/copy/move/mkdir/
+  delete/open/up/connect/closeTab/find/compare/selectAll/cut/paste).
+  Settings → Keyboard shortcuts: Record (press keys; Esc cancels),
+  Reset per action. Custom bindings cleanly override defaults (the
+  default accel stops firing for a rebound action). Arrow/Escape stay
+  fixed. Also fixed: global shortcuts no longer fire while the
+  settings modal is open.
+- **Toolbar toggles**: `showSyncBtn` / `showStatusBar` (default on)
+  hide the Synchronize… button and the status bar.
+- Headless-verified (mock): accent var flips to #bf5af2 on swatch
+  click; Record→F4 updates the row (+Reset appears); uncheck+Save
+  removes the Synchronize button; reopen shows the toggle persisted
+  (mock settings are now stateful). settings.png vision-checked.
+- Notes: `color-mix()`/accent rendering on real desktops untested
+  (no desktop in the container); keymap covers the pane/tab actions —
+  modal-internal keys (editor Ctrl+S, find Enter) stay as-is.
 - **7.4 Localization** — i18n extraction (hand-rolled `$t()` or
   svelte-i18n), `en` baseline + first translation to prove the
   pipeline.
