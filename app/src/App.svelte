@@ -37,6 +37,16 @@
   let transfers = $state([]);
   let queueOpen = $state(true);
   let limitKbps = $state('');
+  let verifyOn = $state(false);
+
+  async function applyVerify() {
+    try {
+      await invoke('set_verify', { on: verifyOn });
+      status = verifyOn ? 'SHA-256 verification on — transfers re-hash after completion' : 'SHA-256 verification off';
+    } catch (e) {
+      status = `Verification toggle failed: ${e}`;
+    }
+  }
 
   async function applyLimit() {
     try {
@@ -1317,6 +1327,9 @@
             Transfers <span class="count">{transfers.length}</span>
             <label class="pool" title="Global speed limit for all transfers (KiB/s)">Limit
               <input class="limin" type="number" min="0" step="any" placeholder="off" bind:value={limitKbps} onchange={applyLimit} />
+            </label>
+            <label class="pool" title="Re-hash every transfer after completion (SHA-256, local vs remote re-read)">Verify
+              <input type="checkbox" bind:checked={verifyOn} onchange={applyVerify} />
             </label>
             <span class="spacer"></span>
             <label class="pool">Parallel

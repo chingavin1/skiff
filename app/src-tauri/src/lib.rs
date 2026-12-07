@@ -10,6 +10,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
         set_speed_limit,
         get_speed_limit,
+        set_verify,
             home_dir,
             list_local,
             walk_local,
@@ -66,6 +67,9 @@ use std::sync::LazyLock;
 /// App-wide transfer speed cap (None = unlimited); set from the UI.
 static GLOBAL_LIMIT: LazyLock<std::sync::Mutex<Option<Arc<Throttle>>>> =
     LazyLock::new(|| std::sync::Mutex::new(None));
+
+/// Opt-in SHA-256 verification for transfers started while enabled (M3-2).
+static VERIFY_NEXT: AtomicBool = AtomicBool::new(false);
 
 // ---------------------------------------------------------------- sessions
 
@@ -311,6 +315,12 @@ fn set_speed_limit(kbps: Option<u64>) -> Result<(), String> {
         .map(|k| Throttle::new(k.saturating_mul(1024)));
     *GLOBAL_LIMIT.lock().map_err(|e| e.to_string())? = throttle;
     Ok(())
+}
+
+/// Enable/disable opt-in SHA-256 verification of completed transfers.
+#[tauri::command]
+fn set_verify(on: bool) {
+    VERIFY_NEXT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Current app-wide speed limit in KiB/s (None = unlimited).
@@ -1005,7 +1015,7 @@ async fn download_inner(
     let label = remote.to_string();
     // Owned clone so the progress closure is 'static (boxed trait object).
     let cancel = flag.clone();
-    proto
+    let result = proto
         .download_progress(
             Path::new(remote),
             Path::new(local),
@@ -1031,7 +1041,81 @@ async fn download_inner(
             }),
         )
         .await
-        .map_err(map_transfer_err)
+        .map_err(map_transfer_err)?;
+    // M3-2: opt-in SHA-256 verification — re-fetch the remote and compare.
+    if VERIFY_NEXT.load(std::sync::atomic::Ordering::Relaxed) {
+        verify_transfer(state, id, remote, local, flag).await?;
+    }
+    Ok(result)
+}
+
+/// Stream a local file through SHA-256 in 1 MiB chunks; returns (size, hex).
+async fn sha256_file(path: &Path) -> Result<(u64, String), String> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    let mut file = tokio::fs::File::open(path).await.map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut size = 0u64;
+    loop {
+        let n = file.read(&mut buf).await.map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        size += n as u64;
+    }
+    Ok((size, format!("{:x}", hasher.finalize())))
+}
+
+/// Opt-in verification (M3-2): re-fetch the remote side into a temp file
+/// and compare size + SHA-256 of both sides. Protocol-agnostic — every
+/// adapter works without per-protocol ranged reads. Honours the cancel
+/// flag (abort mid-verify = BrokenPipe through the download path).
+async fn verify_transfer(
+    state: &Sessions,
+    id: &str,
+    remote: &str,
+    local: &str,
+    flag: &Arc<AtomicBool>,
+) -> Result<(), String> {
+    let proto = proto_of(state, id).await?;
+    let tmp = std::env::temp_dir().join(format!(
+        "skiff-verify-{}-{}.bin",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let cancel = flag.clone();
+    let outcome = async {
+        proto
+            .download_progress(
+                Path::new(remote),
+                tmp.as_path(),
+                &TransferOpts {
+                    resume: false,
+                    verify: false,
+                    limit: None,
+                    global: GLOBAL_LIMIT.lock().ok().and_then(|g| g.clone()),
+                },
+                Box::new(move |_n: u64| !cancel.load(std::sync::atomic::Ordering::Relaxed)),
+            )
+            .await
+            .map_err(map_transfer_err)?;
+        let (lsize, lhash) = sha256_file(Path::new(local)).await?;
+        let (rsize, rhash) = sha256_file(&tmp).await?;
+        if lsize != rsize || lhash != rhash {
+            return Err(format!(
+                "checksum mismatch: local {lsize} B {lhash} vs remote {rsize} B {rhash}"
+            ));
+        }
+        Ok(())
+    }
+    .await;
+    let _ = tokio::fs::remove_file(&tmp).await;
+    outcome
 }
 
 #[tauri::command]
@@ -1083,7 +1167,7 @@ async fn upload_inner(
     let label = local.to_string();
     // Owned clone so the progress closure is 'static (boxed trait object).
     let cancel = flag.clone();
-    proto
+    let result = proto
         .upload_progress(
             Path::new(local),
             Path::new(remote),
@@ -1108,7 +1192,12 @@ async fn upload_inner(
             }),
         )
         .await
-        .map_err(map_transfer_err)
+        .map_err(map_transfer_err)?;
+    // M3-2: opt-in SHA-256 verification of the uploaded destination.
+    if VERIFY_NEXT.load(std::sync::atomic::Ordering::Relaxed) {
+        verify_transfer(state, id, remote, local, flag).await?;
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1170,5 +1259,23 @@ mod glob_tests {
         assert!(glob_match("*", "anything"));
         assert!(glob_match("a*b*c", "axxbyyc"));
         assert!(!glob_match("a*b*c", "axxcyyb"));
+    }
+}
+
+#[cfg(test)]
+mod verify_tests {
+    use super::*;
+
+    #[test]
+    fn sha256_file_matches_known_digest() {
+        let path = std::env::temp_dir().join("skiff-verify-selftest.bin");
+        let content = b"skiff-verify-selftest-payload";
+        std::fs::write(&path, content).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (size, hash) = rt.block_on(sha256_file(&path)).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(size, content.len() as u64);
+        // sha256 of the payload, precomputed offline:
+        assert_eq!(hash, "9c1e96d5dff6e49cd1a2ceab0daa8f7e5ec30d377d24c24a3ca76278e80f18e9");
     }
 }

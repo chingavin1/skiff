@@ -213,8 +213,12 @@ parity in one build; compare-view resolves a 1000-file drift in < 5 s.
    buckets; gates `CountingWriter`/`CountingReader` polls (Pending +
    scheduled wakeup) and SMB's manual chunk loops (`wait().await`).
    App-wide limit set from the Transfers panel header (KiB/s); 5 unit tests.
-2. Checksum verification: post-transfer SHA-256 of local source vs remote
-   re-read (opt-in per transfer; SFTP/FTP/WebDAV all support ranged reads).
+2. ✅ Checksum verification — opt-in "Verify" toggle in the Transfers panel:
+   completed transfers re-fetch the remote side into a temp file and compare
+   size + SHA-256 of both sides (protocol-agnostic; cancel-aware; honours the
+   global speed limit). Per-protocol streamed ranged re-reads (no temp file)
+   and per-transfer checkboxes are follow-ups; verify-phase progress is not
+   yet reported in the queue UI.
 3. Quick-look: text (ranged read + decode), images (native), PDF (ranged
    read + webview); keyboard paged through selection.
 4. Remote edit: temp download → $EDITOR/$VISUAL (configurable) → detect save
