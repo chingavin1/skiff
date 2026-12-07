@@ -251,7 +251,11 @@ throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
 2. Tauri updater (signed update manifests per platform).
 3. Installers: dmg (done) → msi/nsis (Windows), deb/rpm/AppImage (Linux);
    arm64 + x86_64 both.
-4. Settings window (general, transfers, editors, keys, proxies, logs).
+4. ✅ Settings window — gear button in the tab bar; settings.json in the config
+   dir (same pattern as sessions.json). Wired: editor command (overrides
+   $VISUAL/$EDITOR for remote edit), global speed limit (KB/s, applied at
+   startup + on save), verify-by-default, default proxy (stored; dialog
+   pre-fill is a follow-up). Keys/logs sections land with those features.
 5. CI: full 3-OS × 2-arch matrix green + release artifacts auto-attached.
 6. Docs: user guide (connect, transfer, edit, permissions), FAQ.
 Acceptance: signed+notarized installs on all 3 OSes × 2 arches; updater

@@ -8,10 +8,20 @@ pub fn run() {
         .manage(Transfers::default())
         .manage(Finds::default())
         .manage(Edits::default())
+        .setup(|app| {
+            // M4: apply persisted settings at startup (speed limit, verify default).
+            if let Ok(s) = read_settings(&app.handle().clone()) {
+                let _ = set_speed_limit(s.speed_limit_kbps);
+                set_verify(s.verify_default);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
         set_speed_limit,
         get_speed_limit,
         set_verify,
+        get_settings,
+        set_settings,
         quick_look,
         quick_look_local,
         edit_remote,
@@ -459,6 +469,7 @@ fn spawn_terminal(editor: &str, tmp: &std::path::Path) -> Result<(), String> {
 /// `finish_edit`. 8 MiB cap — this is for configs and small text.
 #[tauri::command]
 async fn edit_remote(
+    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     edits: State<'_, Edits>,
     id: String,
@@ -505,9 +516,15 @@ async fn edit_remote(
         },
     );
 
-    let editor = std::env::var("VISUAL")
-        .or_else(|_| std::env::var("EDITOR"))
-        .unwrap_or_else(|_| {
+    // M4 settings: an explicit editor command wins over $VISUAL/$EDITOR.
+    let editor_cfg = read_settings(&app)
+        .ok()
+        .and_then(|s| s.editor)
+        .filter(|e| !e.trim().is_empty());
+    let editor = editor_cfg
+        .or_else(|| std::env::var("VISUAL").ok())
+        .or_else(|| std::env::var("EDITOR").ok())
+        .unwrap_or_else(|| {
             if cfg!(windows) {
                 "notepad".to_string()
             } else {
@@ -836,6 +853,70 @@ fn write_sessions(app: &tauri::AppHandle, list: &[SavedSession]) -> Result<(), S
     let p = sessions_path(app)?;
     let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
     std::fs::write(&p, text).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------ settings (M4)
+
+/// App-level settings, persisted to settings.json in the config dir (same
+/// pattern as sessions.json). Only settings that are actually wired into
+/// behaviour live here — the settings window grows sections as features land.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+struct Settings {
+    /// Overrides $VISUAL/$EDITOR for remote editing (e.g. "code --wait").
+    editor: Option<String>,
+    /// Global speed limit in KB/s applied at startup; None = unlimited.
+    speed_limit_kbps: Option<u64>,
+    /// Default state of the transfer panel's SHA-256 verify toggle.
+    verify_default: bool,
+    /// Pre-fill for the connect dialog's proxy field.
+    default_proxy: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            editor: None,
+            speed_limit_kbps: None,
+            verify_default: false,
+            default_proxy: None,
+        }
+    }
+}
+
+fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("settings.json"))
+}
+
+fn read_settings(app: &tauri::AppHandle) -> Result<Settings, String> {
+    let p = settings_path(app)?;
+    if !p.exists() {
+        return Ok(Settings::default());
+    }
+    let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+fn write_settings(app: &tauri::AppHandle, settings: &Settings) -> Result<(), String> {
+    let p = settings_path(app)?;
+    let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    std::fs::write(&p, text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_settings(app: tauri::AppHandle) -> Result<Settings, String> {
+    read_settings(&app)
+}
+
+#[tauri::command]
+fn set_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
+    // Apply immediately (same code paths as the runtime toggles), then persist.
+    set_speed_limit(settings.speed_limit_kbps)?;
+    set_verify(settings.verify_default);
+    write_settings(&app, &settings)
 }
 
 #[tauri::command]

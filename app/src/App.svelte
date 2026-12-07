@@ -8,6 +8,36 @@
   let sessions = $state([]); // full SavedSession records from the backend
   let connectOpen = $state(false);
   let connectErr = $state('');
+  // M4 settings window
+  let settingsOpen = $state(false);
+  let settings = $state(null);
+  let settingsErr = $state('');
+
+  async function openSettings() {
+    try {
+      settings = await invoke('get_settings');
+      settingsErr = '';
+      settingsOpen = true;
+    } catch (e) {
+      settingsErr = String(e);
+    }
+  }
+
+  async function saveSettings() {
+    try {
+      await invoke('set_settings', {
+        settings: {
+          editor: settings.editor?.trim() || null,
+          speedLimitKbps: settings.speedLimitKbps > 0 ? settings.speedLimitKbps : null,
+          verifyDefault: !!settings.verifyDefault,
+          defaultProxy: settings.defaultProxy?.trim() || null,
+        },
+      });
+      settingsOpen = false;
+    } catch (e) {
+      settingsErr = String(e);
+    }
+  }
   let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
@@ -1359,6 +1389,7 @@
           </div>
         {/each}
         <button class="tnew" title="New connection (Ctrl+T)" onclick={() => (connectOpen = true)}>＋</button>
+        <button class="tnew" title="Settings" onclick={openSettings}>⚙</button>
       </div>
       <div class="panes">
         <div class="pane-col">
@@ -1699,6 +1730,32 @@
       <div class="modal-actions">
         <button onclick={() => finishEdit(false)}>Discard</button>
         <button class="primary" onclick={() => finishEdit(true)}>Done — upload</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if settingsOpen && settings}
+  <div class="modal-backdrop" onclick={() => (settingsOpen = false)}>
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <h2>Settings</h2>
+      <label>Editor command (overrides $EDITOR)
+        <input type="text" bind:value={settings.editor} placeholder="code --wait" />
+      </label>
+      <label>Speed limit (KB/s — empty = off)
+        <input type="number" bind:value={settings.speedLimitKbps} placeholder="unlimited" />
+      </label>
+      <label>Default proxy (pre-fills new connections)
+        <input type="text" bind:value={settings.defaultProxy} placeholder="socks5://127.0.0.1:1080" />
+      </label>
+      <label class="chkline">
+        <input type="checkbox" bind:checked={settings.verifyDefault} />
+        Verify transfers by SHA-256 by default
+      </label>
+      {#if settingsErr}<p class="modal-p">{settingsErr}</p>{/if}
+      <div class="modal-actions">
+        <button onclick={() => (settingsOpen = false)}>Cancel</button>
+        <button class="primary" onclick={saveSettings}>Save</button>
       </div>
     </div>
   </div>

@@ -125,6 +125,10 @@ export function installMock() {
         case 'walk_local':
         case 'walk_remote':
           return [];
+      case 'get_settings':
+        return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null };
+      case 'set_settings':
+        return {};
       case 'edit_remote':
         return '/tmp/skiff-edit-mock.txt';
       case 'finish_edit':
