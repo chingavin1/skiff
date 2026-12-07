@@ -230,7 +230,11 @@ parity in one build; compare-view resolves a 1000-file drift in < 5 s.
    cmd start on Windows) → Done/Discard dialog → conflict check (size+mtime
    vs download time) → re-upload, temp always cleaned. "Open with" external
    app and editor-exit auto-detection are follow-ups.
-5. Proxy support (SOCKS5/HTTP CONNECT) for FTP/SFTP/WebDAV.
+5. ✅ Proxy support — SOCKS5 (tokio-socks) + hand-rolled HTTP CONNECT, 15s setup timeout;
+   SFTP via russh connect_stream(tunnel), WebDAV via reqwest Proxy (socks feature);
+   connect-dialog field persists with saved sessions. FTP deliberately excluded:
+   suppaftp has no data-channel hook, so a control-only tunnel would bypass the proxy
+   for transfer bytes. Live-proxy verification pending (needs a real SOCKS5/HTTP proxy).
 6. Auto-reconnect with session resume (re-list, re-queue interrupted items).
 7. Internal editor (stretch; only if external-editor flow feels weak).
 Acceptance: edit a remote config in $EDITOR and see it updated server-side;

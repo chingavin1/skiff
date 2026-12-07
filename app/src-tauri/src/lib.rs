@@ -100,6 +100,10 @@ struct ConnectConfig {
     /// FTP only: use active mode (server connects back for data channels).
     #[serde(default)]
     active: bool,
+    /// Optional proxy: "socks5://host:port" or "http://host:port" (M3-5).
+    /// Used by SFTP and WebDAV; FTP/SMB ignore it (documented).
+    #[serde(default)]
+    proxy: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -149,7 +153,7 @@ fn sort_entries(mut v: Vec<Entry>) -> Vec<Entry> {
     v
 }
 
-async /// Parse the optional proxy string from the connect dialog.
+/// Parse the optional proxy string from the connect dialog.
 fn parse_proxy(s: Option<&String>) -> Result<Option<ProxyConfig>, String> {
     match s {
         None => Ok(None),
@@ -164,7 +168,7 @@ fn parse_proxy(s: Option<&String>) -> Result<Option<ProxyConfig>, String> {
     }
 }
 
-fn proto_of(state: &Sessions, id: &str) -> Result<Arc<dyn Proto>, String> {
+async fn proto_of(state: &Sessions, id: &str) -> Result<Arc<dyn Proto>, String> {
     state
         .0
         .lock()
@@ -778,6 +782,8 @@ struct SavedSession {
     start_dir: Option<String>,
     #[serde(default)]
     local_dir: Option<String>,
+    #[serde(default)]
+    proxy: Option<String>,
 }
 
 const KEYRING_SERVICE: &str = "skiff";
@@ -916,6 +922,7 @@ async fn connect_saved_session(
         local_dir: entry.local_dir,
         // Active-mode choice isn't persisted with saved sessions yet.
         active: false,
+        proxy: entry.proxy,
     };
     connect_with(app, state, id, cfg, false).await
 }
@@ -949,6 +956,7 @@ async fn connect_with(
             host: config.host.clone(),
             port: config.port,
             user: config.user.clone(),
+            proxy: config.proxy.clone(),
             key_path: config.key_path.clone(),
             start_dir: config.start_dir.clone(),
             local_dir: config.local_dir.clone(),
