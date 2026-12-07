@@ -9,6 +9,7 @@ pub fn run() {
         .manage(Finds::default())
         .manage(Edits::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             // M4: apply persisted settings at startup (speed limit, verify default).
             if let Ok(s) = read_settings(&app.handle().clone()) {
@@ -48,6 +49,7 @@ pub fn run() {
             list_sessions,
             delete_session,
             reorder_sessions,
+            notify_done,
             connect_saved_session,
             trust_host_key,
             list_remote,
@@ -1051,6 +1053,8 @@ struct Settings {
     /// M6.1: global file mask spec (include;exclude) applied to listings,
     /// walks and find. Sessions with their own mask win. None = show all.
     masks: Option<String>,
+    /// M6.6: fire an OS notification when a transfer completes. Default on.
+    notify_on_complete: bool,
 }
 
 impl Default for Settings {
@@ -1062,6 +1066,7 @@ impl Default for Settings {
             default_proxy: None,
             backup_before_edit: true,
             masks: None,
+            notify_on_complete: true,
         }
     }
 }
@@ -1132,6 +1137,19 @@ fn reorder_sessions(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), Strin
         out.push(s.clone());
     }
     write_sessions(&app, &out)
+}
+
+/// M6.6: fire a completion notification (best effort — a missing desktop
+/// or denied permission surfaces as an error string the UI ignores).
+#[tauri::command]
+fn notify_done(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
 }
 
 /// M6.1: effective mask spec for a listing — the session's own mask wins,

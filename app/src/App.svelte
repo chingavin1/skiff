@@ -44,6 +44,7 @@
           verifyDefault: !!settings.verifyDefault,
           backupBeforeEdit: settings.backupBeforeEdit !== false,
           masks: settings.masks?.trim() || null,
+          notifyOnComplete: settings.notifyOnComplete !== false,
           defaultProxy: settings.defaultProxy?.trim() || null,
         },
       });
@@ -959,6 +960,46 @@
     invoke('reorder_sessions', { ids: list.map((x) => x.id) }).catch(() => {});
   }
 
+  // --- M6.6 speed sparkline -----------------------------------------------
+  // Aggregate speed of running transfers, sampled every second, drawn on a
+  // dependency-free canvas (90-sample window ≈ 90 s).
+  let sparkCanvas = $state(null);
+  const speedSamples = []; // plain array — redraws are manual, no reactivity
+
+  function sampleSpeed() {
+    const total = transfers.reduce((a, t) => a + (t.status === 'running' ? (t.speed || 0) : 0), 0);
+    speedSamples.push(total);
+    if (speedSamples.length > 90) speedSamples.shift();
+    drawSpark();
+  }
+
+  function drawSpark() {
+    const c = sparkCanvas;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const w = c.width;
+    const h = c.height;
+    ctx.clearRect(0, 0, w, h);
+    if (speedSamples.length < 2) return;
+    const max = Math.max(...speedSamples, 1);
+    ctx.beginPath();
+    speedSamples.forEach((v, i) => {
+      const x = (i / (speedSamples.length - 1)) * (w - 4) + 2;
+      const y = h - 3 - (v / max) * (h - 8);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = '#0a84ff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  $effect(() => {
+    const iv = setInterval(sampleSpeed, 1000);
+    return () => clearInterval(iv);
+  });
+
   function pump() {
     while (running < poolLimit) {
       const item = transfers.find((t) => t.status === 'queued');
@@ -1005,6 +1046,11 @@
       item.bytes = item.total;
       item.pct = 100;
       logLine(`done ${item.dirLabel} ${item.name} (${fmtSize(item.total)})`);
+      // M6.6: completion notification (setting-gated; best effort).
+      if (settings?.notifyOnComplete !== false) {
+        const arrow = item.dirLabel === 'up' ? '↑' : item.dirLabel === 'down' ? '↓' : '⇄';
+        invoke('notify_done', { title: 'Skiff transfer complete', body: `${arrow} ${item.name} (${fmtSize(item.total)})` }).catch(() => {});
+      }
       if (item.after) {
         try { await item.after(); } catch (e) { logLine(`cleanup failed for ${item.name}: ${e}`); }
       }
@@ -1766,6 +1812,7 @@
         <div class="queue">
           <div class="queue-head">
             Transfers <span class="count">{transfers.length}</span>
+            <canvas class="spark" width="320" height="64" bind:this={sparkCanvas} title="Aggregate transfer speed (last 90 s)"></canvas>
             <label class="pool" title="Global speed limit for all transfers (KiB/s)">Limit
               <input class="limin" type="number" min="0" step="any" placeholder="off" bind:value={limitKbps} onchange={applyLimit} />
             </label>
@@ -2125,6 +2172,7 @@
         <input type="checkbox" bind:checked={settings.backupBeforeEdit} />
         Back up files before overwriting (edit + sync) as <code>.bak-YYYYMMDDHHMMSS</code>
       </label>
+<label class="chkline"><input type="checkbox" bind:checked={settings.notifyOnComplete} /> Notify when a transfer completes</label>
       {#if settingsErr}<p class="modal-p">{settingsErr}</p>{/if}
       <div class="modal-p">
         <button onclick={checkUpdates}>Check for updates</button>
@@ -2445,6 +2493,7 @@
   .side-del:hover { color: #ff5f57; background: var(--row-hover, rgba(255, 255, 255, 0.1)); }
   .remember { display: flex; align-items: center; gap: 8px; }
   .remember input { width: auto; margin: 0; flex: none; }
+  .spark { width: 160px; height: 32px; margin-left: 10px; vertical-align: middle; }
   .side-group { color: var(--muted-foreground, #888); font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; padding: 8px 14px 2px; }
   .side-item.dragover { outline: 1px dashed var(--accent, #0a84ff); outline-offset: -1px; }
   .side-empty { color: var(--muted-foreground, #888); font-size: 12px; padding: 6px 14px; }

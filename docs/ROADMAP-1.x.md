@@ -177,9 +177,24 @@ Unfinished transfers saved to the config dir; startup offers
       prompting again.
 - Note: the 2 s snapshot interval is the worst-case loss on a hard
       kill; restored items keep their queue ids.
-- **6.6 Stats + notifications** — speed graph in the transfers panel
-  (canvas sparkline, no dep) + completion OS notification/sound
-  (tauri-plugin-notification).
+### 6.6 Stats + notifications — ✅ DONE
+
+Speed graph in the transfers panel (canvas sparkline, no dep) +
+completion OS notification (tauri-plugin-notification).
+
+- [x] Sparkline: aggregate speed of running transfers sampled every
+      second into a 90-sample window, drawn on a dependency-free
+      `<canvas>` in the transfers panel head (2× backing store for
+      HiDPI).
+- [x] Notifications: `tauri-plugin-notification` 2.8.1 registered in
+      the builder; `notify_done(title, body)` command uses the
+      documented `app.notification().builder()…show()` pattern; fired
+      from the queue on completion, gated by a new
+      `notifyOnComplete` setting (default on). Best effort — a missing
+      desktop or denied permission is ignored.
+- Note: sound-on-completion is not wired (platform sound hooks vary);
+      notification-only for now. Live desktop notification rendering
+      untested (no desktop in the build container).
 
 ## M7 — reach & automation
 

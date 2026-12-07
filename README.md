@@ -85,7 +85,9 @@ restart — Skiff offers to **resume the queue** on next launch
 organize into **sidebar groups** and reorder by drag. SFTP can
 authenticate through **ssh-agent / Pageant**, and FTP sessions pick a
 **character set** (UTF-8, Latin-1, CP1250/1252, Shift-JIS, GBK…) for
-commands and listings.
+commands and listings. The transfers panel carries a live **speed
+sparkline**, and completed transfers raise an **OS notification**
+(toggleable).
 
 ## Features at a glance
 

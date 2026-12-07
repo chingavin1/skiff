@@ -93,6 +93,10 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
   charset dropdown (UTF-8 default, Latin-1, Windows-1252/1250,
   Shift-JIS, GBK…). It applies to commands and directory listings;
   pick the server's legacy charset if filenames look garbled.
+- **Speed sparkline + notifications**: the transfers panel head shows
+  a live sparkline of aggregate transfer speed (last ~90 s). When a
+  transfer completes you get an OS notification — disable it in
+  Settings ("Notify when a transfer completes").
 - **Auto-reconnect**: if the connection drops mid-transfer, Skiff holds
   the item, re-dials the session (up to 6 attempts, cancel-aware
   pause) and resumes downloads from the partial file. Uploads restart

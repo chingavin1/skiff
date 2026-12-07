@@ -265,5 +265,8 @@ console.log('drag reorder:', await page.evaluate(() => {
 }));
 console.log('dragover class cleared:', await page.evaluate(() => !document.querySelector('.side-item.dragover')));
 
+// --- M6.6 sparkline ---
+console.log('sparkline canvas:', await page.evaluate(() => { const c = document.querySelector('canvas.spark'); return c ? c.width + 'x' + c.height : 'NONE'; }));
+
 await browser.close();
 console.log('DONE');
