@@ -71,7 +71,6 @@ impl Harness {
     }
 
     fn config(&self) -> WebdavConfig {
-            proxy: None,
         WebdavConfig {
             proxy: None,
             url: self.base.clone(),

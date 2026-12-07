@@ -20,8 +20,9 @@ fn cfg_from_env() -> Option<FtpConfig> {
         host,
         port,
         user: "anonymous".into(),
-        password: "***".into(), // any string; pyftpdlib skips the check for anonymous
+        password: "skiff".into(), // any string; pyftpdlib skips the check for anonymous
         active: false,
+        encoding: None,
     })
 }
 
