@@ -320,5 +320,29 @@ console.log('deep link:', await page.evaluate(() => {
 }));
 await shot('deep-link');
 
+// --- M8.1 S3 connection dialog ---
+await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+await sleep(1200);
+console.log('side-add:', await clickText('body', 'New connection'));
+await sleep(500);
+console.log('proto s3:', await page.evaluate(() => {
+  const sel = document.querySelector('.modal-backdrop select');
+  const opt = sel && [...sel.options].find((o) => o.value === 's3');
+  if (!sel || !opt) return false;
+  sel.value = 's3';
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}));
+await sleep(300);
+console.log('s3 filled:', await fillDialog({ 'my-bucket': 'skiff-demo', 'us-east-1': 'eu-central-1' }));
+console.log('s3 path-style box:', await page.evaluate(() => {
+  const chk = [...document.querySelectorAll('.modal-backdrop input[type="checkbox"]')]
+    .find((c) => c.offsetParent !== null && c.parentElement.textContent.includes('Path-style'));
+  return !!chk;
+}));
+await shot('s3-connect');
+console.log('cancel:', await clickText('.modal-backdrop', 'Cancel'));
+await sleep(300);
+
 await browser.close();
 console.log('DONE');

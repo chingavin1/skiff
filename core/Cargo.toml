@@ -18,6 +18,10 @@ tokio-socks = "0.5"
 quick-xml = "0.38"
 futures-core = "0.3"
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+hmac = "0.12"
+md5 = "0.7"
+base64 = "0.22"
 encoding_rs = "0.8.44"
 
 [dev-dependencies]

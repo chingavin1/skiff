@@ -45,6 +45,7 @@ impl SessionSpec {
             ProtoKind::Sftp => 22,
             ProtoKind::Webdav => 80, // 443 when the scheme is https
             ProtoKind::Smb => 445,
+            ProtoKind::S3 => 443, // endpoint URL carries the real port
         }
     }
 }

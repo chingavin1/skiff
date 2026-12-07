@@ -308,10 +308,37 @@ i18n for the GUI, hand-rolled (no svelte-i18n dependency):
 
 ## M8 — protocol breadth
 
-- **8.1 S3 backend** — the cloud 80/20: object-store adapter behind
-  the `Proto` trait (list/get/put/mkdir-as-prefix/delete), multipart
-  upload for large files, presigned URLs later. Biggest single
-  feature left; cyberduck parity starts here.
+### 8.1 S3 backend — ✅ DONE
+
+Object-store adapter behind the `Proto` trait with no SDK — hand-rolled
+AWS SigV4 on `hmac` + `sha2` + `reqwest` + `quick-xml`:
+
+- **`core/src/adapters/s3.rs`** — list (ListObjectsV2, `delimiter=/`,
+  pagination), stat (HEAD + directory-prefix probe), mkdir (zero-byte
+  `dir/` marker), remove (recursive, batched DeleteObjects with
+  Content-MD5), rename (server-side CopyObject ≤5 GiB + delete),
+  ranged reads (quick-look), downloads resume via HTTP Range, uploads
+  buffer files <8 MiB (real payload hash) and use multipart above it
+  (parts auto-sized to the 10 000-part cap, aborted on failure).
+  Custom endpoints + optional path-style addressing → MinIO/Ceph/RGW/
+  Wasabi/R2 work, not just AWS.
+- **Wire-verified** — `core/tests/s3_live.rs` (7 tests, env-gated like
+  the other live harnesses) against a real S3 server: round-trips,
+  9 MiB multipart, nested listing, stat, rename, range+resume, cancel.
+  The server validates signatures, so a green run *is* the SigV4
+  proof. Two server quirks found and fixed live: 411 on unknown-length
+  PUTs (uploads always carry Content-Length now) and 400
+  MissingContentMD5 on batch deletes.
+- **11 unit tests** with host-generated vectors (`date`, `openssl` —
+  never from memory): AMZ dates, civil-date anchors, ISO-8601/HTTP
+  dates, HMAC-SHA256, percent-encoding, signature determinism, XML
+  parsing, key normalization.
+- **App wiring** — `s3` in the connect dialog (endpoint/bucket/region/
+  path-style; user = access key ID, password = secret access key),
+  saved sessions persist the new fields, orange session dot, EN+DE
+  strings, `docs/screenshots/s3-connect.png` (mock-verified).
+- **Deferred**: multipart resume (ListParts), presigned URLs,
+  streaming (unbuffered) part uploads.
 - **8.2 More clouds as demanded** — GCS / Azure Blob / B2 (each a
   new adapter; S3-compatible ones may reuse the 8.1 engine).
 - **8.3 SCP** — legacy; small adapter or documented "use SFTP".
@@ -341,3 +368,8 @@ Nothing here needs paid certs except 7.5 macOS notarization.
 - 2026-12-07: **5.4 + 5.5 complete** — open-with system app (temp
   download + spawn), regex remote find (name+path, mode selector)
   (`core/src/sync.rs`, unit-tested). App wiring next.
+- 2026-12-07: **8.1 complete** — S3 backend (`core/src/adapters/s3.rs`,
+  hand-rolled SigV4, no SDK), 7/7 live tests against a real S3 server,
+  11 unit tests, connect dialog + saved sessions + EN/DE, mock-verified
+  (`s3-connect.png`). M8.2 (more clouds) stays demand-driven; 8.3 (SCP)
+  open.

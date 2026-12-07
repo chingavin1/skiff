@@ -108,6 +108,7 @@ use tauri::{Emitter, Manager, State};
 
 use skiff_core::adapters::ftp::{FtpConfig, FtpProto};
 use skiff_core::proxy::ProxyConfig;
+use skiff_core::adapters::s3::{S3Config, S3Proto};
 use skiff_core::adapters::sftp::{HostKeyMode, SftpConfig, SftpProto};
 use skiff_core::adapters::smb::{SmbConfig, SmbProto};
 use skiff_core::adapters::webdav::{WebdavConfig, WebdavProto};
@@ -171,6 +172,15 @@ struct ConnectConfig {
     /// M6.3: FTP character set label (None/"utf-8" = UTF-8).
     #[serde(default)]
     ftp_encoding: Option<String>,
+    /// M8.1: S3 bucket (required for protocol "s3").
+    #[serde(default)]
+    bucket: Option<String>,
+    /// M8.1: S3 signing region (None = us-east-1).
+    #[serde(default)]
+    region: Option<String>,
+    /// M8.1: S3 path-style addressing (None = virtual-host).
+    #[serde(default)]
+    path_style: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -1010,6 +1020,15 @@ struct SavedSession {
     /// M6.3: FTP character set label. None = UTF-8.
     #[serde(default)]
     ftp_encoding: Option<String>,
+    /// M8.1: S3 bucket.
+    #[serde(default)]
+    bucket: Option<String>,
+    /// M8.1: S3 signing region. None = us-east-1.
+    #[serde(default)]
+    region: Option<String>,
+    /// M8.1: S3 path-style addressing. None = virtual-host.
+    #[serde(default)]
+    path_style: Option<bool>,
 }
 
 const KEYRING_SERVICE: &str = "skiff";
@@ -1327,6 +1346,9 @@ async fn connect_saved_session(
         group: entry.group,
         use_agent: entry.use_agent,
         ftp_encoding: entry.ftp_encoding,
+        bucket: entry.bucket,
+        region: entry.region,
+        path_style: entry.path_style,
     };
     connect_with(app, state, id, cfg, false).await
 }
@@ -1343,6 +1365,7 @@ async fn connect_with(
         "ftp" => 21,
         "webdav" => 80,
         "smb" => 445,
+        "s3" => 443,
         _ => 21,
     };
     let port = config.port.unwrap_or(default_port);
@@ -1368,6 +1391,9 @@ async fn connect_with(
             key_path: config.key_path.clone(),
             start_dir: config.start_dir.clone(),
             local_dir: config.local_dir.clone(),
+            bucket: config.bucket.clone(),
+            region: config.region.clone(),
+            path_style: config.path_style,
         };
         let mut list = read_sessions(&app).unwrap_or_default();
         list.retain(|s| s.id != id);
@@ -1473,6 +1499,39 @@ async fn connect_with(
                 domain: String::new(),
             };
             Arc::new(SmbProto::connect(&cfg).await.map_err(|e| e.to_string())?)
+        }
+        "s3" => {
+            // S3 maps onto the existing fields: user = access key ID,
+            // password = secret access key. The host field carries the
+            // endpoint — a full http(s):// URL wins; otherwise the bare
+            // host becomes https://host[:port]. Bucket is a dedicated
+            // field (path-style toggle + region alongside it).
+            let bucket = config
+                .bucket
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    "S3 needs a bucket — set it in the connection dialog".to_string()
+                })?;
+            let endpoint =
+                if config.host.starts_with("http://") || config.host.starts_with("https://") {
+                    config.host.clone()
+                } else {
+                    format!("https://{}:{}", config.host, port)
+                };
+            let cfg = S3Config {
+                endpoint,
+                bucket: bucket.to_string(),
+                region: config.region.clone().unwrap_or_default(),
+                access_key: config.user.clone(),
+                secret_key: secret.unwrap_or_default(),
+                session_token: None,
+                path_style: config.path_style.unwrap_or(false),
+                root_prefix: None,
+                proxy: parse_proxy(config.proxy.as_ref())?,
+            };
+            Arc::new(S3Proto::new(&cfg).map_err(|e| e.to_string())?)
         }
         other => return Err(format!("unsupported protocol: {other}")),
     };

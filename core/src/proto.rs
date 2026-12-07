@@ -20,6 +20,7 @@ pub enum ProtoKind {
     Sftp,
     Webdav,
     Smb,
+    S3,
 }
 
 /// One directory entry.

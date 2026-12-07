@@ -24,7 +24,7 @@ navigating, transferring, editing and settings.
 ## Connecting
 
 1. **＋ New connection…** (tab bar, or Ctrl+T).
-2. Pick the protocol: **SFTP**, **FTP/FTPS**, **WebDAV**, **SMB**.
+2. Pick the protocol: **SFTP**, **FTP/FTPS**, **WebDAV**, **SMB**, **S3**.
 3. Fill host, port (sensible defaults per protocol), user, password.
    - **WebDAV**: the host field accepts a full URL
      (`https://host/base`); a start directory is appended to it.
@@ -32,6 +32,13 @@ navigating, transferring, editing and settings.
      of a password.
    - **SMB**: the start-directory field carries the **share name**
      (e.g. `Documents`); the session roots at the share.
+   - **S3**: the host field is the **endpoint** — a full URL
+     (`https://s3.us-west-2.amazonaws.com`, or `http://127.0.0.1:9000`
+     for a local MinIO) or a bare host (https, port 443). User = access
+     key ID, password = secret access key. The **bucket** is its own
+     field; tick **Path-style addressing** for MinIO/Ceph-style
+     servers. Files over 8 MiB upload in multiple parts automatically;
+     downloads resume.
    - **Proxy** (SFTP/WebDAV): `socks5://host:port` or `http://host:port`.
      FTP does not use the proxy field (see FAQ).
 4. **Connect.** First contact with an SFTP host shows its key

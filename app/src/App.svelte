@@ -134,7 +134,7 @@
       locale = s.language || 'en';
     }).catch(() => {});
   });
-  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false });
+  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false, bucket: '', region: '', pathStyle: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state(tr('no_connection_add_a_server_to_begin'));
   let homeDir = $state('');
@@ -665,6 +665,9 @@
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
+          bucket: form.bucket.trim() || null,
+          region: form.region.trim() || null,
+          path_style: form.pathStyle,
         },
         remember: form.remember,
       });
@@ -674,7 +677,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false, bucket: '', region: '', pathStyle: false };
     sessions = await invoke('list_sessions');
     const sess = sessions.find((s) => s.id === id) || null;
     await openTabForSession(id, sess);
@@ -710,6 +713,9 @@
           localDir: form.localDir.trim() || null,
           active: form.active,
           proxy: form.proxy?.trim() || null,
+          bucket: form.bucket.trim() || null,
+          region: form.region.trim() || null,
+          path_style: form.pathStyle,
         },
         remember: form.remember,
       });
@@ -718,7 +724,7 @@
       return;
     }
     connectOpen = false;
-    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false };
+    form = { protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false, bucket: '', region: '', pathStyle: false };
     sessions = await invoke('list_sessions');
     await openTabForSession(id, sessions.find((s) => s.id === id) || null);
     status = `Connected to ${id} (host key trusted)`;
@@ -1817,7 +1823,7 @@
             ondragleave={() => { if (dragOverId === s.id) dragOverId = null; }}
             ondragend={sessionDragEnd} ondrop={(e) => sessionDrop(s, e)}
             onclick={() => connectSaved(s.id)}>
-            <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : 'var(--accent, #0a84ff)'}></span>
+            <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : s.protocol === 's3' ? '#ff9f0a' : 'var(--accent, #0a84ff)'}></span>
             <span>{s.id}</span>
             <span class="kind">{s.protocol.toUpperCase()}</span>
             <button class="side-del" title={tr('forget_this_connection')} onclick={(e) => { e.stopPropagation(); deleteSaved(s.id); }}>✕</button>
@@ -2512,6 +2518,7 @@
           <option value="ftp">{tr('ftp')}</option>
           <option value="webdav">{tr('webdav')}</option>
           <option value="smb">{tr('smb2_3_windows_samba')}</option>
+          <option value="s3">{tr('s3_object_storage')}</option>
         </select>
       </label>
       <label>{tr('label_optional')}<input type="text" bind:value={form.label} placeholder="my-nas" />
@@ -2532,9 +2539,17 @@
   </select>
 </label>
 {/if}
+{#if form.protocol === 's3'}
+<label>{tr('bucket')}<input type="text" bind:value={form.bucket} placeholder="my-bucket" />
+</label>
+<label>{tr('region_optional')}<input type="text" bind:value={form.region} placeholder="us-east-1" />
+</label>
+<label class="chkline"><input type="checkbox" bind:checked={form.pathStyle} />{tr('path_style_addressing_minio_ceph_rgw')}</label>
+<div class="km-hint">{tr('s3_endpoint_hint')}</div>
+{/if}
       <label>{tr('host')}<input type="text" bind:value={form.host} placeholder="192.168.1.10" />
       </label>
-      <label>Port (optional — {form.protocol === 'sftp' ? '22' : form.protocol === 'ftp' ? '21' : form.protocol === 'webdav' ? '80' : '445'} by default)
+      <label>Port (optional — {form.protocol === 'sftp' ? '22' : form.protocol === 'ftp' ? '21' : form.protocol === 'webdav' ? '80' : form.protocol === 's3' ? '443' : '445'} by default)
         <input type="text" bind:value={form.port} />
       </label>
       <label>{tr('user')}<input type="text" bind:value={form.user} placeholder={tr('anonymous')} />
