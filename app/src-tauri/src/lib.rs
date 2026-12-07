@@ -8,6 +8,8 @@ pub fn run() {
         .manage(Transfers::default())
         .manage(Finds::default())
         .invoke_handler(tauri::generate_handler![
+        set_speed_limit,
+        get_speed_limit,
             home_dir,
             list_local,
             walk_local,
@@ -58,6 +60,12 @@ use skiff_core::adapters::sftp::{HostKeyMode, SftpConfig, SftpProto};
 use skiff_core::adapters::smb::{SmbConfig, SmbProto};
 use skiff_core::adapters::webdav::{WebdavConfig, WebdavProto};
 use skiff_core::proto::{Entry, Proto, ProtoError, TransferOpts};
+use skiff_core::throttle::Throttle;
+use std::sync::LazyLock;
+
+/// App-wide transfer speed cap (None = unlimited); set from the UI.
+static GLOBAL_LIMIT: LazyLock<std::sync::Mutex<Option<Arc<Throttle>>>> =
+    LazyLock::new(|| std::sync::Mutex::new(None));
 
 // ---------------------------------------------------------------- sessions
 
@@ -293,6 +301,25 @@ fn temp_dir(app: tauri::AppHandle) -> Result<String, String> {
     let t = dir.join("temp");
     std::fs::create_dir_all(&t).map_err(|e| e.to_string())?;
     Ok(t.to_string_lossy().into_owned())
+}
+
+/// Set (or clear, with None) the app-wide transfer speed limit in KiB/s.
+#[tauri::command]
+fn set_speed_limit(kbps: Option<u64>) -> Result<(), String> {
+    let throttle = kbps
+        .filter(|k| *k > 0)
+        .map(|k| Throttle::new(k.saturating_mul(1024)));
+    *GLOBAL_LIMIT.lock().map_err(|e| e.to_string())? = throttle;
+    Ok(())
+}
+
+/// Current app-wide speed limit in KiB/s (None = unlimited).
+#[tauri::command]
+fn get_speed_limit() -> Option<u64> {
+    GLOBAL_LIMIT
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|t| t.min_rate_bps() / 1024))
 }
 
 #[tauri::command]
@@ -985,6 +1012,8 @@ async fn download_inner(
             &TransferOpts {
                 resume,
                 verify: false,
+                limit: None,
+                global: GLOBAL_LIMIT.lock().ok().and_then(|g| g.clone()),
             },
             Box::new(move |n: u64| {
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1061,6 +1090,8 @@ async fn upload_inner(
             &TransferOpts {
                 resume,
                 verify: false,
+                limit: None,
+                global: GLOBAL_LIMIT.lock().ok().and_then(|g| g.clone()),
             },
             Box::new(move |n: u64| {
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {

@@ -5,7 +5,10 @@
 //! offers the option.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
+
+use crate::throttle::Throttle;
 
 use async_trait::async_trait;
 
@@ -47,12 +50,16 @@ pub struct Capabilities {
     pub locks: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct TransferOpts {
     /// Attempt resume when the backend supports it.
     pub resume: bool,
     /// Verify with a checksum after transfer when supported.
     pub verify: bool,
+    /// Per-transfer speed cap in bytes/sec (None = unlimited).
+    pub limit: Option<u64>,
+    /// Shared app-wide cap applied on top of `limit`.
+    pub global: Option<Arc<Throttle>>,
 }
 
 impl Default for TransferOpts {
@@ -60,6 +67,8 @@ impl Default for TransferOpts {
         Self {
             resume: true,
             verify: false,
+            limit: None,
+            global: None,
         }
     }
 }

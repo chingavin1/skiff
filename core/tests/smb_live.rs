@@ -248,8 +248,7 @@ async fn resume_download_appends_tail() {
             &remote,
             &dst,
             &TransferOpts {
-                resume: true,
-                verify: false,
+                ..Default::default()
             },
         )
         .await

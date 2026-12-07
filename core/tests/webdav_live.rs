@@ -255,8 +255,7 @@ async fn resume_download_appends_tail() {
             Path::new("resume.bin"),
             &dst,
             &TransferOpts {
-                resume: true,
-                verify: false,
+                ..Default::default()
             },
         )
         .await

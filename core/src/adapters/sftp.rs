@@ -22,6 +22,7 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
 use crate::count_io::{CountingReader, CountingWriter};
+use crate::throttle::Throttle;
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
 
 /// How server host keys are verified.
@@ -345,7 +346,8 @@ impl Proto for SftpProto {
                 }
             }
         }
-        let mut counting = CountingWriter::new(&mut out, on_bytes);
+        let throttle = Throttle::chain(opts.limit.map(Throttle::new), opts.global.clone());
+        let mut counting = CountingWriter::new(&mut out, on_bytes).throttled(throttle);
         let n = tokio::io::copy(&mut src, &mut counting).await?;
         out.flush().await?;
         Ok(n)
@@ -390,7 +392,8 @@ impl Proto for SftpProto {
                 .map_err(|e| proto_err("remote seek", e))?;
             input.seek(SeekFrom::Start(offset)).await?;
         }
-        let mut counting = CountingReader::new(&mut input, on_bytes);
+        let throttle = Throttle::chain(opts.limit.map(Throttle::new), opts.global.clone());
+        let mut counting = CountingReader::new(&mut input, on_bytes).throttled(throttle);
         let n = tokio::io::copy(&mut counting, &mut out).await?;
         out.flush().await?;
         out.shutdown().await.map_err(|e| proto_err("shutdown", e))?;

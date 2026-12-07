@@ -95,8 +95,7 @@ async fn full_round_trip() {
             &remote_file,
             &local_dst,
             &TransferOpts {
-                resume: true,
-                verify: false,
+                ..Default::default()
             },
         )
         .await

@@ -36,6 +36,7 @@ use smb2::pack::FileTime;
 use smb2::{ClientConfig, Error, ErrorKind, SmbClient, Tree};
 
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
+use crate::throttle::Throttle;
 
 /// Chunk size for SMB reads/writes. The crate pipelines internally and may
 /// lower this to the server's MaxReadSize; ours is the request budget.
@@ -252,6 +253,7 @@ impl Proto for SmbProto {
         let mut sess = self.session.lock().await;
         let Session { client, tree } = &mut *sess;
         let wire = wire_path(remote);
+        let throttle = Throttle::chain(opts.limit.map(Throttle::new), opts.global.clone());
 
         // Resume: start at the local partial file's size — but only if the
         // remote is at least that big (a shrunk remote means the partial is
@@ -291,6 +293,9 @@ impl Proto for SmbProto {
             if data.is_empty() {
                 break;
             }
+            if let Some(t) = &throttle {
+                t.wait(data.len()).await;
+            }
             file.write_all(&data).await?;
             offset += data.len() as u64;
             transferred += data.len() as u64;
@@ -308,12 +313,13 @@ impl Proto for SmbProto {
         &self,
         local: &Path,
         remote: &Path,
-        _opts: &TransferOpts,
+        opts: &TransferOpts,
         mut on_bytes: Box<dyn FnMut(u64) -> bool + Send>,
     ) -> Result<u64> {
         let mut sess = self.session.lock().await;
         let Session { client, tree } = &mut *sess;
         let wire = wire_path(remote);
+        let throttle = Throttle::chain(opts.limit.map(Throttle::new), opts.global.clone());
 
         let mut file = tokio::fs::File::open(local).await?;
         let mut writer: FileWriter = client
@@ -327,6 +333,9 @@ impl Proto for SmbProto {
             let n = file.read(&mut buf).await?;
             if n == 0 {
                 break;
+            }
+            if let Some(t) = &throttle {
+                t.wait(n).await;
             }
             writer.write_chunk(&buf[..n]).await.map_err(map_err)?;
             total += n as u64;

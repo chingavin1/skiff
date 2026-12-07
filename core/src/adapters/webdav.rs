@@ -23,6 +23,7 @@ use reqwest::{Client, Method, StatusCode};
 use tokio::io::{AsyncRead, ReadBuf};
 
 use crate::count_io::CountingWriter;
+use crate::throttle::Throttle;
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
 
 /// Connection settings for a WebDAV endpoint.
@@ -555,7 +556,8 @@ impl Proto for WebdavProto {
             .truncate(start == 0)
             .open(dest)
             .await?;
-        let mut counting = CountingWriter::new(&mut out, on_bytes);
+        let throttle = Throttle::chain(opts.limit.map(Throttle::new), opts.global.clone());
+        let mut counting = CountingWriter::new(&mut out, on_bytes).throttled(throttle);
         use tokio::io::AsyncWriteExt;
         let mut n: u64 = 0;
         while let Some(chunk) = resp

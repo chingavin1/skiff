@@ -36,6 +36,18 @@
   // transfers
   let transfers = $state([]);
   let queueOpen = $state(true);
+  let limitKbps = $state('');
+
+  async function applyLimit() {
+    try {
+      // number inputs bind as number|null — normalize before parsing.
+      const v = limitKbps == null ? '' : String(limitKbps).trim();
+      await invoke('set_speed_limit', { kbps: v === '' ? null : Number(v) });
+      status = v === '' ? 'Speed limit cleared' : `Speed limit: ${v} KB/s for all transfers`;
+    } catch (e) {
+      status = `Speed limit failed: ${e}`;
+    }
+  }
   let poolLimit = $state(2);
   let running = $state(0);
 
@@ -1303,6 +1315,9 @@
         <div class="queue">
           <div class="queue-head">
             Transfers <span class="count">{transfers.length}</span>
+            <label class="pool" title="Global speed limit for all transfers (KiB/s)">Limit
+              <input class="limin" type="number" min="0" step="any" placeholder="off" bind:value={limitKbps} onchange={applyLimit} />
+            </label>
             <span class="spacer"></span>
             <label class="pool">Parallel
               <select bind:value={poolLimit} onchange={pump}>
@@ -1971,4 +1986,7 @@
   .brerr { color: #ff453a; font-size: 11px; flex: none; }
   .brrow.bad .brnew { color: #ff453a; }
   .brrow:not(.bad) .brerr { color: var(--muted-foreground, #888); }
+.limin {
+  width: 70px;
+}
 </style>

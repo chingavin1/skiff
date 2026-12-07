@@ -208,7 +208,11 @@ Acceptance: all four protocol families browse/copy/move/delete/rename at
 parity in one build; compare-view resolves a 1000-file drift in < 5 s.
 
 ### M3 — transfer maturity + editing (~3 weeks)
-1. Speed limiter (token-bucket in the transfer engine, per-job + global).
+1. ✅ Speed limiter — token-bucket (`core/src/throttle.rs`): debt model so large
+   chunks pace correctly instead of deadlocking; chained per-job + global
+   buckets; gates `CountingWriter`/`CountingReader` polls (Pending +
+   scheduled wakeup) and SMB's manual chunk loops (`wait().await`).
+   App-wide limit set from the Transfers panel header (KiB/s); 5 unit tests.
 2. Checksum verification: post-transfer SHA-256 of local source vs remote
    re-read (opt-in per transfer; SFTP/FTP/WebDAV all support ranged reads).
 3. Quick-look: text (ranged read + decode), images (native), PDF (ranged

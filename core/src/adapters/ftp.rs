@@ -21,6 +21,7 @@ use tokio::io::AsyncSeekExt;
 use tokio::sync::Mutex;
 
 use crate::count_io::{CountingReader, CountingWriter};
+use crate::throttle::Throttle;
 use crate::proto::{Capabilities, Entry, Proto, ProtoError, ProtoKind, Result, TransferOpts};
 
 /// How to reach and log in to an FTP server (plain FTP; FTPS lands later).
@@ -269,7 +270,8 @@ impl Proto for FtpProto {
             .retr_as_stream(&path_str(remote))
             .await
             .map_err(ftp_err)?;
-        let mut counting = CountingWriter::new(&mut out, on_bytes);
+        let throttle = Throttle::chain(opts.limit.map(Throttle::new), opts.global.clone());
+        let mut counting = CountingWriter::new(&mut out, on_bytes).throttled(throttle);
         let n = tokio::io::copy(&mut stream, &mut counting)
             .await
             .map_err(|e| ProtoError::Protocol(format!("ftp download: {e}")))?;
@@ -308,7 +310,8 @@ impl Proto for FtpProto {
                 .await
                 .map_err(ftp_err)?;
         }
-        let mut counting = CountingReader::new(input, on_bytes);
+        let throttle = Throttle::chain(opts.limit.map(Throttle::new), opts.global.clone());
+        let mut counting = CountingReader::new(input, on_bytes).throttled(throttle);
         let n = ftp
             .put_file(&path_str(remote), &mut counting)
             .await
