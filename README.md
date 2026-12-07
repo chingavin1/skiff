@@ -12,15 +12,18 @@ queue you can actually read, and a UI that feels at home on a Mac.
 
 ![Skiff — dual-pane file client](docs/screenshots/hero.png)
 
-> **Status: M2 complete — protocol parity.** The daily-driver transfer engine is in:
-> recursive folder transfers, parallel jobs with pause/resume/cancel,
-> drag & drop, multi-select, clipboard, saved sessions with OS-keychain
-> passwords, and host-key fingerprint prompting. Plus: tabs for multiple
-> sessions, remote search, directory compare with one-way apply, a
-> permissions editor (chmod/chown), symlink operations, and bulk rename.
-> macOS release candidates are built automatically (see [Building](#building--releases)).
-> Next up: transfer maturity — speed limits, checksum verification,
-> quick-look, and remote editing; see [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md).
+> **Status: M3 complete — transfer maturity & editing. M4 (packaging,
+> trust, 1.0) in progress.** Since protocol parity: global **speed
+> limiting**, opt-in **SHA-256 verification**, **quick-look** previews
+> (text/image/PDF), **remote editing** via your `$EDITOR` with conflict
+> checks, **proxy support** (SOCKS5 / HTTP CONNECT for SFTP & WebDAV),
+> and **auto-reconnect** that resumes interrupted downloads. A
+> **settings window** and update check are in; Linux RPMs are
+> **GPG-signed** (free — key in the repo), update bundles are signed
+> with a minisign key, and the 3-OS × 2-arch release workflow is written
+> (awaits signing certs + CI unblock). See
+> [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md),
+> [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/FAQ.md](docs/FAQ.md).
 
 ## Transfers you can control
 
@@ -31,7 +34,13 @@ queue you can actually read, and a UI that feels at home on a Mac.
 - Live **speed, ETA and progress** for every transfer
 - **Conflict dialog** (skip / overwrite / rename) before anything is replaced
 - **Drag & drop** between panes, plus clipboard copy/move/paste (F5/F6/Ctrl+V)
-- Resumable downloads where the protocol supports it (FTP REST, SFTP)
+- Resumable downloads where the protocol supports it (FTP REST, SFTP
+  seek, WebDAV Range-GET, SMB ranged reads)
+- **Global speed limit** — token-bucket pacing, KB/s in the panel header
+- **Opt-in SHA-256 verification** — re-reads the remote side after the
+  transfer and fails loudly on any size/hash mismatch
+- **Auto-reconnect** — connection loss holds the transfer, re-dials the
+  session and resumes downloads from the partial file (capped retries)
 
 ## Multiple sessions, one window
 
@@ -55,13 +64,18 @@ queue you can actually read, and a UI that feels at home on a Mac.
   until you verify and trust them; trusted keys are stored per session
 - Per-session **start directories** (remote and local)
 - SSH **key authentication** for SFTP
+- **Proxy support** for SFTP & WebDAV — SOCKS5 or HTTP CONNECT, saved
+  with the session (FTP deliberately excluded — see the FAQ)
 
 ## Right-click everything
 
 ![Context menu](docs/screenshots/context-menu.png)
 
 Full WinSCP-style context menus on every row: download, copy, move,
-rename, delete, new folder, paste, select all.
+rename, delete, new folder, paste, select all — plus quick-look,
+edit-in-editor, permissions (chmod/chown), symlink operations, bulk
+rename and directory compare. Recursive **remote find** with glob
+patterns, progress and cancel.
 
 ## Features at a glance
 
@@ -72,17 +86,17 @@ rename, delete, new folder, paste, select all.
 | **File ops** | Upload, download, mkdir, rename, recursive delete (deepest-first), copy/move with progress |
 | **Keyboard** | F2 rename · F5 copy · F6 move · F7 new folder · Ctrl+V paste · Delete · Enter open · Backspace up · Ctrl+A select all |
 | **Sessions** | Saved connections, keychain-stored passwords, reconnect-on-startup, host-key trust store |
-| **Protocols** | SFTP (russh), FTP (suppaftp) today; WebDAV and SMB2/3 landing in M2 |
+| **Protocols** | SFTP, FTP/FTPS, WebDAV, SMB2/3 — all live, one `Proto` trait |
 
 ## Protocol support
 
 | Protocol | Status | Engine |
 |---|---|---|
-| SFTP | ✅ stable | [russh](https://github.com/Eugeny/russh) + russh-sftp |
-| FTP | ✅ stable | [suppaftp](https://crates.io/crates/suppaftp) (REST resume, both directions) |
-| FTPS (explicit TLS) | 🔜 M2 | suppaftp TLS |
-| WebDAV | 🔜 M2 | reqwest + PROPFIND/Range-GET (resume on download) |
-| SMB2/3 | 🔜 M2 | [smb2](https://crates.io/crates/smb2) (pure Rust, NTLM) |
+| SFTP | ✅ stable | [russh](https://github.com/Eugeny/russh) + russh-sftp (seek resume, proxy tunnel) |
+| FTP | ✅ stable | [suppaftp](https://crates.io/crates/suppaftp) (REST resume both directions, active mode, keep-alive) |
+| FTPS (explicit TLS) | ✅ stable | suppaftp TLS + certificate fingerprint prompting |
+| WebDAV | ✅ stable | reqwest + PROPFIND/Range-GET (resume on download, proxy) |
+| SMB2/3 | ✅ stable | [smb2](https://crates.io/crates/smb2) (pure Rust, NTLM; SMB1 deliberately absent) |
 
 All protocols implement one `Proto` trait in `skiff-core` — the UI never
 talks to a protocol directly, and capabilities (resume, mkdir, symlinks…)
@@ -103,7 +117,7 @@ are reported per adapter.
 | `core/` | Protocol-agnostic engine: `Proto` trait, capabilities, transfer I/O, adapters |
 | `app/` | Tauri 2 + Svelte desktop shell (commands, sessions, keychain) |
 | `spikes/` | M0 validation probes — each spike is a runnable binary or script |
-| `docs/` | [PARITY-PLAN.md](docs/PARITY-PLAN.md) (the 1.0 roadmap), UI mock, screenshots |
+| `docs/` | [PARITY-PLAN.md](docs/PARITY-PLAN.md) (roadmap/status), [USER-GUIDE.md](docs/USER-GUIDE.md), [FAQ.md](docs/FAQ.md), [SIGNING.md](docs/SIGNING.md), [UPDATER.md](docs/UPDATER.md), GPG public key, screenshots |
 
 ## Building & releases
 
@@ -116,10 +130,19 @@ cargo check -p skiff-core                  # engine only (works anywhere)
 cd app && npm install && npm run tauri dev # desktop app
 ```
 
-macOS release candidates (arm64 + x86_64 DMGs) are produced by the
-`macos-build` GitHub Actions workflow — run it manually from the *Actions*
-tab and download the `skiff-0.1.0-macos-*` artifacts. Every push also runs
-the CI matrix (fmt + clippy-free check + tests) on Linux, macOS and Windows.
+**Linux RPMs** are the current test vehicle: built in a Fedora container
+(recipe in [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md)) and **GPG-signed**.
+Import [docs/skiff-public.key](docs/skiff-public.key) once
+(`sudo rpm --import skiff-public.key`) and dnf verifies every install;
+key handling is documented in [docs/SIGNING.md](docs/SIGNING.md).
+
+The **release matrix workflow** (`.github/workflows/release.yml` — macOS
+arm64/x86_64, Linux x86_64/aarch64, Windows x86_64 → dmg, deb, rpm,
+AppImage, msi, nsis, plus signature-checked update bundles) is written
+and YAML-validated; it activates once signing certs and the CI billing
+blocker clear. The `macos-build` workflow is **paused** by maintainer
+decision. Every push runs the CI matrix (fmt + clippy + tests) on all
+three OSes.
 
 ### Not in 1.0 (by design)
 
