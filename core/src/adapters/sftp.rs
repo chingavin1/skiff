@@ -62,6 +62,9 @@ pub struct SftpConfig {
     pub key_passphrase: Option<String>,
     /// Host-key verification policy (known_hosts store + UI prompt).
     pub host_key: HostKeyMode,
+    /// Optional outbound proxy (M3-5): the SSH connection is dialled
+    /// through a SOCKS5/HTTP-CONNECT tunnel.
+    pub proxy: Option<crate::proxy::ProxyConfig>,
 }
 
 struct HostKeyHandler {
@@ -140,15 +143,31 @@ pub struct SftpProto {
 impl SftpProto {
     /// Connect, authenticate, and open the SFTP session.
     pub async fn connect(cfg: &SftpConfig) -> Result<Self> {
-        let mut ssh = russh::client::connect(
-            Arc::new(russh::client::Config::default()),
-            (cfg.host.as_str(), cfg.port),
-            HostKeyHandler {
-                mode: cfg.host_key.clone(),
-            },
-        )
-        .await
-        .map_err(|e| ProtoError::Protocol(format!("ssh handshake: {e}")))?;
+        // M3-5: with a proxy configured, dial through a SOCKS5/HTTP-CONNECT
+        // tunnel and hand the stream to russh directly (connect_stream);
+        // host-key policy is unchanged (it lives in the handler).
+        let mut ssh = if let Some(proxy) = &cfg.proxy {
+            let stream = proxy.tunnel(&cfg.host, cfg.port).await?;
+            russh::client::connect_stream(
+                Arc::new(russh::client::Config::default()),
+                stream,
+                HostKeyHandler {
+                    mode: cfg.host_key.clone(),
+                },
+            )
+            .await
+            .map_err(|e| ProtoError::Protocol(format!("ssh handshake: {e}")))?
+        } else {
+            russh::client::connect(
+                Arc::new(russh::client::Config::default()),
+                (cfg.host.as_str(), cfg.port),
+                HostKeyHandler {
+                    mode: cfg.host_key.clone(),
+                },
+            )
+            .await
+            .map_err(|e| ProtoError::Protocol(format!("ssh handshake: {e}")))?
+        };
 
         if let Some(key_path) = &cfg.key_path {
             let key = russh::keys::load_secret_key(key_path, cfg.key_passphrase.as_deref())

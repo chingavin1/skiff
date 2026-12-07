@@ -27,6 +27,7 @@ fn cfg_from_env() -> Option<SftpConfig> {
     let user = std::env::var("SKIFF_SFTP_USER").ok()?;
     let key_path = test_identity()?; // skip when no identity key present
     Some(SftpConfig {
+            proxy: None,
         host,
         port,
         user,

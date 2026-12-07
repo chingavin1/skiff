@@ -32,6 +32,8 @@ pub struct WebdavConfig {
     pub url: String,
     pub user: String,
     pub password: String,
+    /// Optional outbound proxy (M3-5).
+    pub proxy: Option<crate::proxy::ProxyConfig>,
 }
 
 /// HTTP client + basic-auth credentials for one WebDAV session.
@@ -44,9 +46,16 @@ pub struct WebdavProto {
 
 impl WebdavProto {
     pub fn new(cfg: &WebdavConfig) -> Result<Self> {
-        let client = Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(15))
-            // No total timeout: large files stream for as long as they need.
+        // No total timeout: large files stream for as long as they need.
+        let mut builder = Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(15));
+        if let Some(proxy) = &cfg.proxy {
+            builder = builder.proxy(
+                reqwest::Proxy::all(proxy.reqwest_url())
+                    .map_err(|e| ProtoError::Protocol(format!("webdav proxy: {e}")))?,
+            );
+        }
+        let client = builder
             .build()
             .map_err(|e| ProtoError::Protocol(format!("webdav client: {e}")))?;
         Ok(Self {

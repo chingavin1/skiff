@@ -953,6 +953,7 @@ async fn connect_with(
             let captured = Arc::new(Mutex::new(None));
             let expected = read_host_key(&app, &config.host, port);
             let cfg = SftpConfig {
+            proxy: None,
                 host: config.host.clone(),
                 port,
                 user: config.user.clone(),
@@ -1007,6 +1008,7 @@ async fn connect_with(
                 _ => base,
             };
             let cfg = WebdavConfig {
+            proxy: None,
                 url,
                 user: config.user.clone(),
                 password: secret.unwrap_or_default(),
