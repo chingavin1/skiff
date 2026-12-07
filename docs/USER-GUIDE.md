@@ -57,8 +57,13 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
 - **Remote find** (magnifier): recursive glob search (`*`, `?`) with
   progress and cancel; results jump straight to the file.
 - **Compare**: diffs the local and remote directory of the current tab
-  (one-way apply, with confirmation — by design, Skiff never silently
-  two-way syncs).
+  (one-way apply, with confirmation).
+- **Synchronize** (compare panel → Synchronize…): mirrors the two
+  folders in either direction, or runs a **two-way update** where the
+  newer file wins conflicts and nothing is ever deleted. Always shows
+  a dry-run preview listing every copy and delete first; copies run
+  through the transfer queue (pause/resume/speed limits apply) and
+  folders expand recursively.
 
 ## Transfers
 

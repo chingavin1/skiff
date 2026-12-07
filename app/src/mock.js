@@ -110,7 +110,48 @@ export function installMock() {
   mockIPC(
     (cmd, args) => {
       switch (cmd) {
-        case 'home_dir':
+        case 'make_sync_plan': {
+        // JS port of core/src/sync.rs plan() — browser-mode fidelity for
+        // mock UI verification. Keep in sync with the Rust engine.
+        const TOL = 2000;
+        const l = new Map(args.left.map((e) => [e.rel, e]));
+        const r = new Map(args.right.map((e) => [e.rel, e]));
+        const keys = [...new Set([...l.keys(), ...r.keys()])].sort();
+        const copies = [];
+        const deletes = [];
+        const mode = args.mode || 'twoWayUpdate';
+        for (const k of keys) {
+          const a = l.get(k);
+          const b = r.get(k);
+          if (a && b) {
+            if (a.isDir || b.isDir) continue;
+            if (a.size === b.size && Math.abs(a.modifiedMs - b.modifiedMs) <= TOL) continue;
+            if (mode === 'mirrorLeftToRight') {
+              copies.push({ rel: k, from: 'left', to: 'right', size: a.size, isDir: false });
+            } else if (mode === 'mirrorRightToLeft') {
+              copies.push({ rel: k, from: 'right', to: 'left', size: b.size, isDir: false });
+            } else {
+              if (a.modifiedMs === b.modifiedMs) continue;
+              if (a.modifiedMs > b.modifiedMs) {
+                copies.push({ rel: k, from: 'left', to: 'right', size: a.size, isDir: false });
+              } else {
+                copies.push({ rel: k, from: 'right', to: 'left', size: b.size, isDir: false });
+              }
+            }
+          } else if (a) {
+            if (mode === 'mirrorRightToLeft') deletes.push({ rel: k, side: 'left', isDir: a.isDir });
+            else copies.push({ rel: k, from: 'left', to: 'right', size: a.size, isDir: a.isDir });
+          } else if (b) {
+            if (mode === 'mirrorLeftToRight') deletes.push({ rel: k, side: 'right', isDir: b.isDir });
+            else copies.push({ rel: k, from: 'right', to: 'left', size: b.size, isDir: b.isDir });
+          }
+        }
+        // subsume file deletes under deleted dirs (deepest-first contract)
+        const dirDels = deletes.filter((d) => d.isDir).map((d) => d.rel + '/');
+        const kept = deletes.filter((d) => d.isDir || !dirDels.some((pre) => d.rel.startsWith(pre)));
+        return { copies, deletes: kept };
+      }
+      case 'home_dir':
           return HOME;
         case 'list_sessions':
           return [SESSION];
@@ -122,9 +163,33 @@ export function installMock() {
         }
         case 'remote_readlink':
           return 'backup/nas-2026-12-05.tar.gz';
-        case 'walk_local':
-        case 'walk_remote':
-          return [];
+        case 'walk_local': {
+          // Flatten the canned tree so directory copies expand in mock mode.
+          const out = [];
+          const cap = args.maxItems || 5000;
+          const stack = [args.root || HOME];
+          while (stack.length && out.length < cap) {
+            const dir = stack.pop();
+            for (const e of LOCAL_DIRS[dir] || []) {
+              out.push({ ...e });
+              if (e.isDir) stack.push(e.path);
+            }
+          }
+          return out;
+        }
+        case 'walk_remote': {
+          const out = [];
+          const cap = args.maxItems || 5000;
+          const stack = [args.root || '.'];
+          while (stack.length && out.length < cap) {
+            const dir = stack.pop();
+            for (const e of REMOTE[dir] || []) {
+              out.push({ ...e });
+              if (e.isDir) stack.push(e.path);
+            }
+          }
+          return out;
+        }
       case 'plugin:updater|check_update':
         return { version: '0.2.0', note: 'mock update' };
       case 'get_settings':

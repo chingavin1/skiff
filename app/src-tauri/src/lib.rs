@@ -36,6 +36,7 @@ pub fn run() {
             remove_local,
             rename_local,
             temp_dir,
+            make_sync_plan,
             connect_session,
             disconnect_session,
             list_sessions,
@@ -342,6 +343,19 @@ fn rename_local(from: String, to: String) -> Result<(), String> {
 }
 
 /// Scratch space for remote-to-remote copies (download here, upload, delete).
+/// M5.1 sync: plan a folder sync from two flat entry lists. Pure core
+/// logic (skiff_core::sync — unit-tested); the frontend maps compare rows
+/// onto SyncEntry and executes the returned plan through the transfer
+/// queue (dirs expand recursively) plus delete commands.
+#[tauri::command]
+fn make_sync_plan(
+    left: Vec<skiff_core::sync::SyncEntry>,
+    right: Vec<skiff_core::sync::SyncEntry>,
+    mode: skiff_core::sync::SyncMode,
+) -> skiff_core::sync::SyncPlan {
+    skiff_core::sync::plan(&left, &right, mode)
+}
+
 #[tauri::command]
 fn temp_dir(app: tauri::AppHandle) -> Result<String, String> {
     use tauri::Manager;

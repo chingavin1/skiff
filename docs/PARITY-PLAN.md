@@ -4,8 +4,10 @@ Goal: make Skiff a credible daily driver next to WinSCP and FileZilla for
 FTP/FTPS/SFTP/WebDAV/SMB work on Windows, Linux and macOS (x86_64 + arm64).
 
 This document is the gap analysis and the phased plan to close it. It extends
-`ROADMAP.md` (M1–M4) with concrete feature work; the fence (out of scope for
-1.0) is unchanged: two-way sync, VFS/mount, multi-cloud backends.
+`ROADMAP.md` (M1–M4) with concrete feature work. The original 1.0 fence
+(two-way sync, VFS/mount, multi-cloud backends) was revised for 1.x:
+two-way sync shipped in M5.1, cloud backends are planned for M8 — see
+`ROADMAP-1.x.md` / `GAP-ANALYSIS.md`; VFS/mount remains out of scope.
 
 Status baseline: RC build 4 — SFTP + FTP live-green, dual-pane UI with
 directory trees, saved sessions (OS keychain), transfer queue with byte-level

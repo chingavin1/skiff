@@ -35,8 +35,11 @@ file, uploads restart from zero. The Transfers panel shows the attempt
 count while reconnecting.
 
 **Does Skiff two-way sync?**
-No — deliberately out of scope for 1.0. Directory compare is
-one-way-apply with explicit confirmation.
+Yes — the Synchronize flow (compare panel → Synchronize…) offers a
+**two-way update** (newer file wins conflicts, never deletes) plus
+one-way mirrors in either direction. Every run shows a dry-run preview
+listing all copies and deletes before anything is applied. Directory
+*compare* itself remains one-way-apply with explicit confirmation.
 
 **How do I verify a download?**
 Toggle **Verify** in the Transfers panel before transferring: after

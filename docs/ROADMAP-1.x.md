@@ -15,7 +15,7 @@
 
 ## M5 — daily-driver parity (the top five gaps)
 
-### 5.1 Folder sync & mirror — 🔨 IN PROGRESS
+### 5.1 Folder sync & mirror — ✅ DONE
 WinSCP's flagship feature. Three modes over the existing pane pair:
 - **Mirror left→right** / **Mirror right→left** (one-way mirror,
   target-only entries deleted, deepest-first, recursive)
@@ -27,23 +27,24 @@ Architecture:
   SyncPlan { copies, deletes }` over flat walked entry lists
   (reuses `walk_local`/`walk_remote`). File identity = rel path;
   sameness = size + mtime ±2 s (same tolerance as directory compare).
-  Directories are never copied as plan items (the transfer queue's
-  recursive expansion carries nesting) but ARE delete targets in
-  mirror mode (executor deletes deepest-first, recursive, tolerating
-  missing paths).
+  One-sided directories copy as plan units (`is_dir`) — the transfer
+  queue's recursive expansion carries nesting; directories present on
+  both sides are skipped (contents are not compared at this level).
+  Directories ARE delete targets in mirror mode (executor deletes
+  deepest-first, recursive, tolerating missing paths).
 - App: `make_sync_plan` command (thin wrapper) → the compare panel
   grows a **Synchronize…** flow: mode picker → dry-run preview with
   counts → confirmation modal → copies enqueue through the existing
-  transfer queue (pause/resume/limits/verify all apply), deletes run
-  after copies.
+  deletes run first (deepest-first), then copies enqueue through the
+  existing transfer queue (pause/resume/limits/verify all apply).
 - Safety: dry-run always; deletes only in explicit mirror modes;
   two-way update is delete-free by construction.
 
-- [x] core engine + unit tests (this commit)
-- [ ] `make_sync_plan` command + DTO mapping
-- [ ] compare-panel Synchronize UI (mode picker, preview, confirm)
-- [ ] mock-UI verification + screenshot refresh
-- [ ] README/USER-GUIDE/FAQ updates
+- [x] core engine + unit tests (`fe4ed4b6`)
+- [x] `make_sync_plan` command + DTO mapping
+- [x] compare-panel Synchronize UI (mode picker, dry-run preview, apply)
+- [x] mock-UI verification + screenshots (sync / sync-mirror / sync-applied)
+- [x] README/USER-GUIDE/FAQ/PARITY-PLAN updates
 
 ### 5.2 Built-in text editor
 In-app editor modal (revisit of skipped M3-7, now justified by the
@@ -129,5 +130,7 @@ Nothing here needs paid certs except 7.5 macOS notarization.
 
 ## Status log
 
-- 2026-12-07: roadmap created; **5.1 core sync engine landed**
+- 2026-12-07: roadmap created; **5.1 complete** — engine (`fe4ed4b6`),
+  `make_sync_plan` command, Synchronize modal (3 modes, dry-run preview,
+  queue execution with recursive dir expansion), mock-verified end-to-end
   (`core/src/sync.rs`, unit-tested). App wiring next.

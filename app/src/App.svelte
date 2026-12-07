@@ -1022,6 +1022,121 @@
     runCompare();
   }
 
+  // --- M5.1 folder sync: compare rows -> core plan -> queue execution ---
+  let syncOpen = $state(false);
+  let syncMode = $state('twoWayUpdate');
+  let syncPlan = $state(null);
+  let syncBusy = $state(false);
+
+  async function openSync() {
+    if (!tab.sessionId) {
+      status = 'Connect to a server first.';
+      return;
+    }
+    if (!tab.compare.rows.length) runCompare();
+    syncPlan = null;
+    syncOpen = true;
+    await runSyncPlan();
+  }
+
+  async function runSyncPlan() {
+    if (!tab.compare.rows.length) runCompare();
+    const rows = tab.compare.rows;
+    const left = rows
+      .filter((r) => r.left)
+      .map((r) => ({ rel: r.name, isDir: r.left.isDir, size: r.left.size || 0, modifiedMs: r.left.modifiedMs || 0 }));
+    const right = rows
+      .filter((r) => r.right)
+      .map((r) => ({ rel: r.name, isDir: r.right.isDir, size: r.right.size || 0, modifiedMs: r.right.modifiedMs || 0 }));
+    syncPlan = await invoke('make_sync_plan', { left, right, mode: syncMode });
+  }
+
+  function syncModeLabel() {
+    return syncMode === 'mirrorLeftToRight'
+      ? 'mirror →'
+      : syncMode === 'mirrorRightToLeft'
+        ? 'mirror ←'
+        : 'two-way';
+  }
+
+  async function execSync() {
+    const t = tab;
+    const plan = syncPlan;
+    if (!plan || !t.sessionId || syncBusy) return;
+    if (plan.copies.length + plan.deletes.length === 0) {
+      status = 'Nothing to sync — folders already match.';
+      syncOpen = false;
+      return;
+    }
+    syncBusy = true;
+    try {
+      // deletes first (mirror removes target-only entries), deepest-first
+      let delFailed = 0;
+      const dels = [...plan.deletes].sort((a, b) => b.rel.length - a.rel.length);
+      for (const d of dels) {
+        const row = t.compare.rows.find((r) => r.name === d.rel);
+        try {
+          if (d.side === 'left') {
+            await invoke('remove_local', { path: row?.left?.path || d.rel, recursive: !!row?.left?.isDir });
+          } else {
+            await invoke('remove_remote', {
+              id: t.sessionId,
+              path: row?.right?.path || d.rel,
+              recursive: !!row?.right?.isDir,
+            });
+          }
+        } catch (e) {
+          delFailed++;
+          logLine(`sync delete failed ${d.rel}: ${e}`);
+        }
+      }
+      // copies through the transfer queue (dirs expand recursively)
+      const items = [];
+      for (const c of plan.copies) {
+        const row = t.compare.rows.find((r) => r.name === c.rel);
+        const ent = c.from === 'left' ? row?.left : row?.right;
+        if (!ent) {
+          logLine(`sync copy skipped ${c.rel}: not in compare rows`);
+          continue;
+        }
+        const fromSide = c.from === 'left' ? 'local' : 'remote';
+        const flat = await expand(
+          [{ pane: fromSide, path: ent.path, name: row.name, isDir: ent.isDir, size: ent.size }],
+          fromSide
+        );
+        for (const f of flat) {
+          const up = c.from === 'left';
+          items.push({
+            id: uid(),
+            kind: up ? 'up' : 'down',
+            sessionId: t.sessionId,
+            tabId: t.id,
+            src: f.src,
+            dst: joinPath(up ? t.remote.path || '.' : t.local.path || '.', f.rel),
+            name: f.name,
+            size: f.size,
+            total: f.size,
+            bytes: 0,
+            pct: 0,
+            status: 'queued',
+            resume: false,
+            error: '',
+            dirLabel: up ? 'up' : 'down',
+            after: null,
+          });
+        }
+      }
+      if (items.length) enqueue(items);
+      syncOpen = false;
+      await refreshAll();
+      const delOk = dels.length - delFailed;
+      status = `Sync (${syncModeLabel()}): ${items.length} file(s) queued, ${delOk}/${dels.length} deleted`;
+      logLine(`sync ${syncModeLabel()}: queued ${items.length}, deleted ${delOk}/${dels.length}`);
+    } finally {
+      syncBusy = false;
+    }
+  }
+
   // ------------------------------------------------------------- permissions
 
   function modeToSym(mode, isDir) {
@@ -1546,6 +1661,7 @@
             <label class="pool"><input type="checkbox" bind:checked={tab.compare.diffOnly} /> differences only</label>
             <button class="tbtn" title="Re-run the comparison" onclick={runCompare}>↻</button>
             <button class="tbtn wide" onclick={applyCompare} disabled={!tab.sessionId}>Make left like right →</button>
+            <button class="tbtn wide" onclick={openSync} disabled={!tab.sessionId}>Synchronize…</button>
             <button class="tbtn" onclick={() => (tab.compare.open = false)}>✕</button>
           </div>
           <div class="findstatus">
@@ -1790,6 +1906,55 @@
       <div class="modal-actions">
         <button onclick={() => (hostKeyPrompt = null)}>Cancel</button>
         <button class="primary" onclick={trustAndRetry}>Trust and connect</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if syncOpen}
+  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) syncOpen = false; }}>
+    <div class="modal syncmodal">
+      <div class="queue-head">
+        Synchronize — {tab.local.path || '.'} ⇄ {tab.remote.path || '.'}
+        <span class="spacer"></span>
+        <button class="tbtn" onclick={() => (syncOpen = false)}>✕</button>
+      </div>
+      <div class="syncmodes">
+        <label><input type="radio" bind:group={syncMode} value="mirrorLeftToRight" onchange={runSyncPlan} /> Mirror left → right</label>
+        <label><input type="radio" bind:group={syncMode} value="mirrorRightToLeft" onchange={runSyncPlan} /> Mirror right → left</label>
+        <label><input type="radio" bind:group={syncMode} value="twoWayUpdate" onchange={runSyncPlan} /> Two-way update (never deletes)</label>
+      </div>
+      {#if syncPlan}
+        <div class="syncsum">
+          {syncPlan.copies.length} cop{syncPlan.copies.length === 1 ? 'y' : 'ies'} · {syncPlan.deletes.length} delete{syncPlan.deletes.length === 1 ? '' : 's'}
+          {#if syncPlan.deletes.length}<span class="syncwarn">⚠ deletes are permanent</span>{/if}
+        </div>
+        <div class="synclist">
+          {#each syncPlan.copies.slice(0, 60) as c (c.rel + c.from)}
+            <div class="syncrow">{c.from === 'left' ? '→' : '←'} {c.rel}{c.isDir ? '/' : ''} <span class="count">{fmtSize(c.size)}</span></div>
+          {/each}
+          {#each syncPlan.deletes.slice(0, 60) as d (d.side + d.rel)}
+            <div class="syncrow del">✕ {d.side === 'left' ? 'local' : 'remote'}: {d.rel}{d.isDir ? '/' : ''}</div>
+          {/each}
+          {#if syncPlan.copies.length + syncPlan.deletes.length > 120}
+            <div class="count">… list truncated</div>
+          {/if}
+          {#if !syncPlan.copies.length && !syncPlan.deletes.length}
+            <div class="count">Folders already match — nothing to do.</div>
+          {/if}
+        </div>
+      {:else}
+        <div class="count">Planning…</div>
+      {/if}
+      <div class="modal-actions">
+        <button onclick={() => (syncOpen = false)}>Cancel</button>
+        <button
+          class="primary"
+          disabled={!syncPlan || syncBusy || syncPlan.copies.length + syncPlan.deletes.length === 0}
+          onclick={execSync}
+        >
+          {syncBusy ? 'Working…' : 'Apply plan'}
+        </button>
       </div>
     </div>
   </div>
@@ -2247,4 +2412,13 @@
   height: 70vh;
   border: 0;
 }
+  /* --- sync modal (M5.1) --- */
+  .syncmodal { max-width: 560px; }
+  .syncmodes { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .syncmodes label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .syncsum { padding: 8px 14px; font-size: 12.5px; color: var(--muted, #999); display: flex; gap: 10px; align-items: center; }
+  .syncwarn { color: var(--danger, #e5484d); }
+  .synclist { max-height: 340px; overflow-y: auto; padding: 4px 14px 10px; font-size: 12.5px; }
+  .syncrow { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .syncrow.del { color: var(--danger, #e5484d); }
 </style>

@@ -137,5 +137,47 @@ await sleep(600);
 console.log('settings modal:', await page.evaluate(() => document.body.textContent.includes('Editor command')));
 await shot('settings');
 
+// ---- sync.png (compare panel → Synchronize modal, two-way dry-run)
+console.log('close settings:', await clickText('.modal-backdrop', 'Cancel'));
+await sleep(400);
+console.log('tab1:', await page.evaluate(() => {
+  const t = document.querySelectorAll('.tab')[0];
+  if (t) { t.click(); return true; }
+  return false;
+}));
+await sleep(600);
+console.log('cmp toggle:', await page.evaluate(() => {
+  const b = document.querySelector('button[title*="Compare the two panes"]');
+  if (b) { b.click(); return true; }
+  return false;
+}));
+await sleep(900);
+console.log('cmp rows:', await page.evaluate(() => document.querySelectorAll('.cmppanel .qrow').length));
+console.log('sync btn:', await clickText('.cmppanel', 'Synchronize'));
+await sleep(900);
+console.log('sync modal:', await page.evaluate(() => {
+  const m = document.querySelector('.syncmodal');
+  return m ? m.textContent.replace(/\s+/g, ' ').trim().slice(0, 240) : 'NO-MODAL';
+}));
+await shot('sync');
+console.log('mode switch:', await page.evaluate(() => {
+  const r = document.querySelectorAll('.syncmodes input')[0];
+  if (r) { r.click(); return r.value; }
+  return null;
+}));
+await sleep(800);
+console.log('mirror preview:', await page.evaluate(() => {
+  const m = document.querySelector('.syncmodal');
+  return m ? m.textContent.replace(/\s+/g, ' ').trim().slice(0, 220) : 'NO-MODAL';
+}));
+await shot('sync-mirror');
+console.log('apply:', await clickText('.syncmodal', 'Apply plan'));
+await sleep(1600);
+console.log('after apply:', await page.evaluate(() => {
+  const rows = [...document.querySelectorAll('.qrow')].filter((r) => !r.className.includes('empty'));
+  return 'QUEUE=' + rows.length + ': ' + rows.map((r) => r.textContent.replace(/\s+/g, ' ').trim().slice(0, 44)).join(' | ');
+}));
+await shot('sync-applied');
+
 await browser.close();
 console.log('DONE');

@@ -4781,6 +4781,7 @@ dependencies = [
  "reqwest",
  "russh",
  "russh-sftp",
+ "serde",
  "smb2",
  "suppaftp",
  "thiserror 2.0.21",

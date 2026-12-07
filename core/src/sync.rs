@@ -57,6 +57,9 @@ pub struct PlanCopy {
     pub from: Side,
     pub to: Side,
     pub size: u64,
+    /// Directory entries copy as units — the executor expands them
+    /// recursively (walk) into per-file transfer items.
+    pub is_dir: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,18 +137,18 @@ pub fn plan(left: &[SyncEntry], right: &[SyncEntry], mode: SyncMode) -> SyncPlan
                     from,
                     to: if from == Side::Left { Side::Right } else { Side::Left },
                     size,
+                    is_dir: false,
                 });
             }
             (Some(a), None) => match mode {
                 SyncMode::MirrorLeftToRight | SyncMode::TwoWayUpdate => {
-                    if !a.is_dir {
-                        plan.copies.push(PlanCopy {
-                            rel: k.to_string(),
-                            from: Side::Left,
-                            to: Side::Right,
-                            size: a.size,
-                        });
-                    }
+                    plan.copies.push(PlanCopy {
+                        rel: k.to_string(),
+                        from: Side::Left,
+                        to: Side::Right,
+                        size: a.size,
+                        is_dir: a.is_dir,
+                    });
                 }
                 SyncMode::MirrorRightToLeft => plan.deletes.push(PlanDelete {
                     rel: k.to_string(),
@@ -155,14 +158,13 @@ pub fn plan(left: &[SyncEntry], right: &[SyncEntry], mode: SyncMode) -> SyncPlan
             },
             (None, Some(b)) => match mode {
                 SyncMode::MirrorRightToLeft | SyncMode::TwoWayUpdate => {
-                    if !b.is_dir {
-                        plan.copies.push(PlanCopy {
-                            rel: k.to_string(),
-                            from: Side::Right,
-                            to: Side::Left,
-                            size: b.size,
-                        });
-                    }
+                    plan.copies.push(PlanCopy {
+                        rel: k.to_string(),
+                        from: Side::Right,
+                        to: Side::Left,
+                        size: b.size,
+                        is_dir: b.is_dir,
+                    });
                 }
                 SyncMode::MirrorLeftToRight => plan.deletes.push(PlanDelete {
                     rel: k.to_string(),
@@ -288,6 +290,29 @@ mod tests {
         // the extra/ dir delete subsumes extra/b.txt (no redundant file delete)
         let dels: Vec<(&str, bool)> = p.deletes.iter().map(|x| (x.rel.as_str(), x.is_dir)).collect();
         assert_eq!(dels, vec![("extra", true)]);
+    }
+
+    #[test]
+    fn one_sided_dir_copies_as_unit() {
+        // Single-level compare rows: a one-sided dir must copy as a unit
+        // (executor expands recursively) — mirrors must not skip folders.
+        let l = vec![d("docs")];
+        let r = vec![];
+        let p = plan(&l, &r, SyncMode::MirrorLeftToRight);
+        assert_eq!(p.copies.len(), 1);
+        assert_eq!(p.copies[0].rel, "docs");
+        assert!(p.copies[0].is_dir);
+        assert_eq!(p.copies[0].from, Side::Left);
+        // mirror the other way: left-only dir → deleted from left
+        let p2 = plan(&l, &r, SyncMode::MirrorRightToLeft);
+        assert!(p2.copies.is_empty());
+        assert_eq!(p2.deletes.len(), 1);
+        assert!(p2.deletes[0].is_dir);
+        // two-way: copied, never deleted
+        let p3 = plan(&l, &r, SyncMode::TwoWayUpdate);
+        assert_eq!(p3.copies.len(), 1);
+        assert!(p3.copies[0].is_dir);
+        assert!(p3.deletes.is_empty());
     }
 
     #[test]
