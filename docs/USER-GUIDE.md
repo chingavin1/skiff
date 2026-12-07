@@ -173,3 +173,22 @@ that session's listings and walks.
 **Language**: Settings → Language switches the whole UI between
 English and Deutsch — applied immediately and remembered across
 restarts. Anything not translated yet falls back to English.
+
+## Opening Skiff from the system (`skiff://`)
+
+Skiff registers a `skiff://` URL scheme. On Linux, run
+`scripts/install-linux-integration.sh` once (per user, no root): it
+registers the protocol, adds KDE Dolphin service menus and GNOME
+Nautilus script entries ("Skiff: Copy path", "Skiff: Open with
+Skiff"), and `--uninstall` removes everything again.
+
+Two URI forms are understood:
+
+- `skiff://connect?proto=sftp&host=nas.example&port=22&user=alice&path=%2Fdata&label=Work`
+  opens the connect dialog pre-filled (passwords are never carried in
+  URIs — enter them in the dialog, where they go to the OS keychain).
+- `skiff://local?path=%2Fhome%2Falice%2FDownloads` focuses the local
+  pane on a directory (this is what "Open with Skiff" uses).
+
+Windows/macOS installer registration arrives with those platforms'
+builds; the URI parser is platform-independent.

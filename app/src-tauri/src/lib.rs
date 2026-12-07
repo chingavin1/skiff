@@ -8,13 +8,36 @@ pub fn run() {
         .manage(Transfers::default())
         .manage(Finds::default())
         .manage(Edits::default())
+        // M7.1: cold-start skiff:// intents wait here until the UI pulls them.
+        .manage(Mutex::new(None::<SkiffIntent>))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // M7.1: warm start — a second launch (e.g. skiff:// protocol
+            // activation) forwards its args here; the UI is already mounted,
+            // so push the parsed intent as an event.
+            if let Some(uri) = argv.iter().find(|a| a.starts_with("skiff://")) {
+                if let Ok(intent) = parse_uri(uri) {
+                    let _ = app.emit("skiff-uri", &intent);
+                }
+            }
+        }))
         .setup(|app| {
             // M4: apply persisted settings at startup (speed limit, verify default).
             if let Ok(s) = read_settings(&app.handle().clone()) {
                 let _ = set_speed_limit(s.speed_limit_kbps);
                 set_verify(s.verify_default);
+            }
+            // M7.1: cold start — protocol activation launches us with the URI
+            // in argv. Stash the parsed intent; the frontend pulls it via
+            // take_pending_uri once mounted (emitting here would race the
+            // UI's listen registration).
+            if let Some(uri) = std::env::args().find(|a| a.starts_with("skiff://")) {
+                if let Ok(intent) = parse_uri(&uri) {
+                    if let Ok(mut p) = app.state::<Mutex<Option<SkiffIntent>>>().lock() {
+                        *p = Some(intent);
+                    }
+                }
             }
             Ok(())
         })
@@ -68,6 +91,7 @@ pub fn run() {
             upload,
             cancel_transfer,
             save_log,
+        take_pending_uri,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Skiff");
@@ -80,7 +104,7 @@ use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
 use skiff_core::adapters::ftp::{FtpConfig, FtpProto};
 use skiff_core::proxy::ProxyConfig;
@@ -89,6 +113,7 @@ use skiff_core::adapters::smb::{SmbConfig, SmbProto};
 use skiff_core::adapters::webdav::{WebdavConfig, WebdavProto};
 use skiff_core::proto::{Entry, Proto, ProtoError, TransferOpts};
 use skiff_core::throttle::Throttle;
+use skiff_core::uri::{parse_uri, SkiffIntent};
 use std::sync::LazyLock;
 
 /// App-wide transfer speed cap (None = unlimited); set from the UI.
@@ -1197,6 +1222,12 @@ fn set_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String>
     set_speed_limit(settings.speed_limit_kbps)?;
     set_verify(settings.verify_default);
     write_settings(&app, &settings)
+}
+
+/// M7.1: the frontend pulls a cold-start skiff:// intent once (cleared after).
+#[tauri::command]
+fn take_pending_uri(state: State<Mutex<Option<SkiffIntent>>>) -> Option<SkiffIntent> {
+    state.lock().ok().and_then(|mut s| s.take())
 }
 
 #[tauri::command]

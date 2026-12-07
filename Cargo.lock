@@ -2946,6 +2946,7 @@ dependencies = [
  "russh",
  "russh-sftp",
  "serde",
+ "serde_json",
  "smb2",
  "suppaftp",
  "thiserror 2.0.21",

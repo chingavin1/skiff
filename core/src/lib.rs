@@ -13,6 +13,7 @@ pub mod mask;
 pub mod throttle;
 pub mod session;
 pub mod transfer;
+pub mod uri;
 
 #[cfg(test)]
 mod tests {

@@ -305,5 +305,20 @@ await shot('settings-de');
 await page.evaluate(() => { const sel = [...document.querySelectorAll('select')].find(x => [...x.options].some(o => o.value === 'en')); if (sel) { sel.value = 'en'; sel.dispatchEvent(new Event('change', { bubbles: true })); } });
 await page.evaluate(() => { const b = [...document.querySelectorAll('.modal-actions button')].find(x => ['Cancel', 'Abbrechen'].includes(x.textContent.trim())); b?.click(); });
 
+// --- M7.1 deep link (skiff:// protocol activation) ---
+await page.goto(URL + '&uri=' + encodeURIComponent('skiff://connect?proto=ftp&host=demo.nas.local&port=2121&user=anonymous&label=Deep%20link'), { waitUntil: 'domcontentloaded', timeout: 30000 });
+await sleep(2200);
+console.log('deep link:', await page.evaluate(() => {
+  const dlg = [...document.querySelectorAll('.modal')].find((m) => m.querySelector('h2'));
+  const host = dlg && dlg.querySelector('input[placeholder="192.168.1.10"]');
+  const proto = dlg && dlg.querySelector('select');
+  return JSON.stringify({
+    open: !!dlg,
+    host: host ? host.value : null,
+    proto: proto ? proto.value : null,
+  });
+}));
+await shot('deep-link');
+
 await browser.close();
 console.log('DONE');

@@ -198,9 +198,37 @@ completion OS notification (tauri-plugin-notification).
 
 ## M7 — reach & automation
 
-- **7.1 OS integration** — shell context menus ("Copy path", "Open
-  with Skiff"), `skiff://` + protocol associations, drag-out to other
-  apps. Platform-specific installers carry the registration.
+### 7.1 OS integration — ✅ DONE (Linux; drag-out deferred)
+
+`skiff://` protocol activation + shell context menus, core-first:
+
+- **`core/src/uri.rs`** — `parse_uri()` turns `skiff://` URIs into a
+  serde-tagged `SkiffIntent` (`connect` pre-fills the connect dialog —
+  no secrets ever travel in a URI; `local` focuses the local pane).
+  Percent-decoding, protocol allow-list, absolute-path check; 8 unit
+  tests incl. the wire shape the UI consumes.
+- **App wiring** — `tauri-plugin-single-instance`: warm activations
+  (app already running) parse argv and emit `skiff-uri`; cold starts
+  park the intent in managed state and the UI pulls it via
+  `take_pending_uri` once mounted (no listen-registration race).
+  Mock mode simulates activation via `?mock=1&uri=…` (used by
+  `scripts/shots.mjs` — `docs/screenshots/deep-link.png` proves the
+  dialog opens pre-filled).
+- **Linux registration** — `scripts/install-linux-integration.sh`
+  (per-user, no root): desktop entry with
+  `MimeType=x-scheme-handler/skiff` + icon + `xdg-mime` default, KDE
+  Dolphin service menus ("Skiff: Copy path", "Skiff: Open with
+  Skiff"), GNOME Nautilus script entries; `--uninstall` removes all.
+  Shared action logic in `scripts/linux/skiff-shell-action.sh`
+  (clipboard via wl-copy/xclip/xsel; `file://` → `skiff://local?path=`
+  conversion). Verified with stubbed clipboard/xdg-open + fake HOME.
+- **Deferred**: drag-out to other apps — Tauri 2 webviews expose no
+  OS drag-out API (upstream gap); "Open with system app" / "Show
+  target" cover the reveal use case. Revisit if Tauri adds it.
+  Bundler-embedded registration (RPM/AppImage desktop template with
+  MimeType) and Windows/macOS installer registration land when those
+  builds resume (macOS/Windows builds are paused per standing
+  directive).
 ### 7.2 `skiff-cli` — ✅ DONE
 
 Headless binary reusing `skiff-core` (new workspace member `cli`):

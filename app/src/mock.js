@@ -212,6 +212,8 @@ export function installMock() {
       case 'set_settings':
         mockSettings = { ...mockSettings, ...(args.settings || {}) };
         return {};
+      case 'take_pending_uri':
+        return null;
       case 'open_with_remote':
         return '/tmp/skiff-open-mock.txt';
       case 'backup_name_cmd':
@@ -280,4 +282,30 @@ export function installMock() {
     },
     { shouldMockEvents: true }
   );
+}
+
+// M7.1: simulate protocol activation in browser mode —
+//   ?mock=1&uri=skiff%3A%2F%2Fconnect%3Fproto%3Dftp%26host%3Ddemo
+// emits the same kind-tagged payload the Tauri backend sends on a
+// skiff:// activation (warm start). The shots driver uses this to verify
+// the deep-link flow end to end.
+{
+  const uri = new URLSearchParams(location.search).get('uri');
+  if (uri && uri.startsWith('skiff://')) {
+    const rest = uri.slice('skiff://'.length);
+    const q = rest.indexOf('?');
+    const action = q === -1 ? rest : rest.slice(0, q);
+    const params = Object.fromEntries(new URLSearchParams(q === -1 ? '' : rest.slice(q + 1)));
+    let intent = null;
+    if (action === 'connect' && params.proto && params.host) {
+      intent = { kind: 'connect', proto: params.proto, host: params.host };
+      if (params.port) intent.port = Number(params.port);
+      if (params.user) intent.user = params.user;
+      if (params.path) intent.path = params.path;
+      if (params.label) intent.label = params.label;
+    } else if (action === 'local' && params.path) {
+      intent = { kind: 'local', path: params.path };
+    }
+    if (intent) setTimeout(() => emit('skiff-uri', intent), 700);
+  }
 }

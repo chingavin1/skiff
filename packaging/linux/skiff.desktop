@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Skiff
+GenericName=File Transfer
+Comment=Dual-pane file transfer client (FTP/SFTP/WebDAV/SMB)
+Exec=skiff %u
+Icon=skiff
+Terminal=false
+Categories=Network;FileTransfer;
+MimeType=x-scheme-handler/skiff;
+StartupNotify=true

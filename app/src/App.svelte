@@ -625,6 +625,23 @@
     return false;
   }
 
+  // M7.1: apply a skiff:// activation — connect dialog pre-fill or local nav.
+  function applySkiffIntent(intent) {
+    if (!intent) return;
+    if (intent.kind === 'connect') {
+      form.protocol = intent.proto;
+      form.host = intent.host || '';
+      form.port = intent.port != null ? String(intent.port) : '';
+      form.user = intent.user || '';
+      form.startDir = intent.path || '';
+      if (intent.label) form.label = intent.label;
+      connectErr = '';
+      connectOpen = true;
+    } else if (intent.kind === 'local') {
+      loadLocal(intent.path, false).catch(() => {});
+    }
+  }
+
   async function connect() {
     connectErr = '';
     const id = form.label.trim() || `${form.protocol}://${form.host}`;
@@ -1707,6 +1724,18 @@
   }
 
   // ---------------------------------------------------------------- effects
+
+  // M7.1: skiff:// protocol activation — warm start pushes an event, cold
+  // start parks the intent backend-side until the UI pulls it once mounted.
+  $effect(() => {
+    const p = listen('skiff-uri', (ev) => applySkiffIntent(ev.payload));
+    return () => { p.then((un) => un()); };
+  });
+  $effect(() => {
+    invoke('take_pending_uri')
+      .then((intent) => { if (intent) applySkiffIntent(intent); })
+      .catch(() => {});
+  });
 
   $effect(() => {
     const p = listen('transfer-progress', (ev) => {
