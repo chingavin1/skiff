@@ -46,12 +46,16 @@ Architecture:
 - [x] mock-UI verification + screenshots (sync / sync-mirror / sync-applied)
 - [x] README/USER-GUIDE/FAQ/PARITY-PLAN updates
 
-### 5.2 Built-in text editor
+### 5.2 Built-in text editor — ✅ DONE
 In-app editor modal (revisit of skipped M3-7, now justified by the
 gap analysis): temp copy (existing 8 MiB cap) → monospace textarea
-with line numbers → Save uploads through the transfer queue,
-Cancel/Discard cleans temp. Syntax highlighting is a later polish;
-correctness + conflict check first.
+with line-number gutter → Save writes the buffer back and uploads via
+the edit-session path (`finish_edit`: size+mtime conflict check, temp
+cleanup). Discard/Close are two-click-armed when dirty; a conflict
+keeps the buffer visible with a **Re-download & retry** affordance.
+Non-UTF-8 / over-cap files are refused with a pointer to an external
+editor. Correctness + conflict check landed first, as planned;
+syntax highlighting and queue-integrated saves remain later polish.
 
 ### 5.3 Remote-edit backups
 WinSCP-style: before any overwrite upload (edit flow AND sync mirror),
@@ -133,4 +137,6 @@ Nothing here needs paid certs except 7.5 macOS notarization.
 - 2026-12-07: roadmap created; **5.1 complete** — engine (`fe4ed4b6`),
   `make_sync_plan` command, Synchronize modal (3 modes, dry-run preview,
   queue execution with recursive dir expansion), mock-verified end-to-end
+- 2026-12-07: **5.2 complete** — in-app editor modal (gutter, dirty-arm
+  discard, conflict-safe save via the edit session), mock-verified
   (`core/src/sync.rs`, unit-tested). App wiring next.

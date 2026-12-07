@@ -52,11 +52,12 @@ default in Settings. The limiter is a token bucket; it paces smoothly
 even with large chunk sizes.
 
 **Where do remote edits go?**
-A temp copy is downloaded, edited in your `$EDITOR`/`$VISUAL` (or the
-Settings editor command) in a terminal, then re-uploaded on **Done**.
-If the remote file changed while you edited (size or mtime), the upload
-is skipped rather than clobbering the change. Temp files are always
-cleaned up.
+A temp copy is downloaded and opened in the **built-in editor** (in-app,
+with line numbers). **Save (Ctrl+S)** re-uploads it; if the remote file
+changed while you edited (size or mtime), the upload is skipped rather
+than clobbering the change — your buffer stays visible with a
+re-download option. Discard is two-click-armed when unsaved edits
+exist. Temp files are always cleaned up.
 
 **Is the update endpoint live?**
 Not yet — the updater is scaffolded (plugin, signing key, check button)

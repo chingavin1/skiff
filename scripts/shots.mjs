@@ -179,5 +179,48 @@ console.log('after apply:', await page.evaluate(() => {
 }));
 await shot('sync-applied');
 
+// ---- editor.png (M5.2 built-in editor: open, type, dirty-arm, discard)
+console.log('ctx row2:', await page.evaluate(() => {
+  const r = [...document.querySelectorAll('.row')].find((x) => x.textContent.includes('install.sh'));
+  if (!r) return false;
+  const rect = r.getBoundingClientRect();
+  r.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: rect.left + 140, clientY: rect.top + 8,
+  }));
+  return true;
+}));
+await sleep(500);
+console.log('edit item:', await clickText('.ctx', 'Edit in editor'));
+await sleep(900);
+console.log('editor modal:', await page.evaluate(() => {
+  const m = document.querySelector('.editormodal');
+  if (!m) return 'NO-MODAL';
+  const ta = m.querySelector('.editarea');
+  const g = m.querySelector('.gutter');
+  return 'ta=' + (ta ? ta.value.length + 'ch' : 'none')
+    + ' gutter=' + (g ? g.textContent.trim().split('\n').length + 'lines' : 'none')
+    + ' | ' + m.textContent.replace(/\s+/g, ' ').trim().slice(0, 110);
+}));
+console.log('type:', await page.evaluate(() => {
+  const ta = document.querySelector('.editarea');
+  if (!ta) return false;
+  ta.value = ta.value + '# edited in app\n';
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}));
+await sleep(400);
+console.log('dirty state:', await page.evaluate(() => {
+  const m = document.querySelector('.editormodal');
+  if (!m) return 'NO-MODAL';
+  return (m.textContent.includes('· edited') ? 'EDITED-BADGE ' : '')
+    + (m.textContent.includes('Discard edits?') ? 'ARMED' : 'PLAIN');
+}));
+await shot('editor');
+console.log('discard1 (arms):', await clickText('.editormodal', 'Discard edits?'));
+await sleep(300);
+console.log('discard2 (confirm):', await clickText('.editormodal', 'Discard'));
+await sleep(700);
+console.log('editor closed:', await page.evaluate(() => !document.querySelector('.editormodal')));
+
 await browser.close();
 console.log('DONE');

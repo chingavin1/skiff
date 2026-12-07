@@ -27,6 +27,8 @@ pub fn run() {
         quick_look_local,
         edit_remote,
         finish_edit,
+        read_edit_text,
+        write_edit_text,
             home_dir,
             list_local,
             walk_local,
@@ -482,6 +484,26 @@ fn spawn_terminal(editor: &str, tmp: &std::path::Path) -> Result<(), String> {
 /// Download a remote file to a temp copy and open it in $EDITOR/$VISUAL
 /// (M3-4). The remote's size+mtime are recorded for the conflict check in
 /// `finish_edit`. 8 MiB cap — this is for configs and small text.
+/// M5.2 built-in editor: read the edit temp copy into the UI. Capped at
+/// the 8 MiB edit limit; non-UTF-8 content is refused (use an external
+/// editor for binary / legacy-encoding files).
+#[tauri::command]
+fn read_edit_text(path: String) -> Result<String, String> {
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("file is over the 8 MiB edit cap".into());
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| "file is not valid UTF-8 text — use an external editor".to_string())
+}
+
+/// M5.2: write the edited buffer back to the edit temp file; the existing
+/// finish_edit command then conflict-checks, uploads and cleans up.
+#[tauri::command]
+fn write_edit_text(path: String, contents: String) -> Result<(), String> {
+    std::fs::write(&path, contents.as_bytes()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn edit_remote(
     app: tauri::AppHandle,

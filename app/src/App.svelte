@@ -129,16 +129,58 @@
     ql.busy = false;
   }
 
-  let editing = $state(null); // {path, tmp} — in-flight remote edit (M3-4)
+  let editing = $state(null); // M5.2 in-app editor: {path, tmp, text, dirty, busy, error, armDiscard}
 
   async function startEdit(entry) {
     try {
       const tmp = await invoke('edit_remote', { id: tab.sessionId, path: entry.path });
-      editing = { path: entry.path, tmp };
-      status = `Editing ${entry.path} — save and close your editor, then click Done`;
+      const text = await invoke('read_edit_text', { path: tmp });
+      editing = { path: entry.path, tmp, text, dirty: false, busy: false, error: '', armDiscard: false };
     } catch (e) {
       status = `Edit failed: ${e}`;
     }
+  }
+
+  async function saveEdit() {
+    if (!editing || editing.busy || editing.error) return;
+    editing.busy = true;
+    editing.error = '';
+    try {
+      await invoke('write_edit_text', { path: editing.tmp, contents: editing.text });
+      await invoke('finish_edit', { id: tab.sessionId, path: editing.path, upload: true });
+      status = `Edit uploaded: ${editing.path}`;
+      logLine(`edit saved ${editing.path}`);
+      editing = null;
+      await loadRemote(tab.remote.path || '.', true);
+    } catch (e) {
+      // Conflict or upload failure: the edit session is consumed — keep the
+      // buffer visible, disable Save, offer a fresh re-download.
+      editing.busy = false;
+      editing.error = String(e);
+      editing.armDiscard = false;
+    }
+  }
+
+  function discardOrArm() {
+    if (!editing || editing.busy) return;
+    if (editing.dirty && !editing.armDiscard) {
+      editing.armDiscard = true;
+      return;
+    }
+    finishEdit(false);
+  }
+
+  function closeEditor() {
+    if (!editing || editing.busy) return;
+    if (editing.error) {
+      editing = null; // session + temp already consumed by finish_edit
+      return;
+    }
+    if (editing.dirty && !editing.armDiscard) {
+      editing.armDiscard = true;
+      return;
+    }
+    finishEdit(false);
   }
 
   async function finishEdit(upload) {
@@ -150,7 +192,6 @@
       status = upload ? `Edit uploaded: ${path}` : `Edit discarded: ${path}`;
       if (upload) await loadRemote(tab.remote.path || '.', true);
     } catch (e) {
-      // Conflicts and errors close the dialog; the status line explains.
       editing = null;
       status = String(e);
     }
@@ -1845,19 +1886,41 @@
       </div>
     {/if}
 {#if editing}
-  <div class="modal-backdrop">
-    <div class="modal">
-      <h2>Edit remote file</h2>
-      <p class="modal-p">
-        <b>{editing.path}</b> is open in your editor.<br />
-        Temp copy: <code class="fp">{editing.tmp}</code>
-      </p>
-      <p class="modal-p">Save and close the editor, then click Done to upload
-        your changes back. The upload is skipped if the remote file changed
-        in the meantime.</p>
+  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}>
+    <div class="modal editormodal">
+      <div class="queue-head">
+        ✎ {editing.path}
+        <span class="spacer"></span>
+        <span class="count">{editing.text.split('\n').length} lines{editing.dirty ? ' · edited' : ''}</span>
+        <button class="tbtn" title={editing.dirty && !editing.armDiscard ? 'Discard unsaved edits?' : 'Close'} onclick={closeEditor} disabled={editing.busy}>✕</button>
+      </div>
+      {#if editing.error}
+        <div class="editerror">⚠ {editing.error}</div>
+      {/if}
+      <div class="editorbody">
+        <pre class="gutter" aria-hidden="true">{Array.from({ length: editing.text.split('\n').length }, (_, i) => i + 1).join('\n')}</pre>
+        <textarea
+          class="editarea"
+          spellcheck="false"
+          wrap="off"
+          bind:value={editing.text}
+          oninput={() => { editing.dirty = true; editing.armDiscard = false; }}
+          onscroll={(e) => { const g = e.currentTarget.previousElementSibling; if (g) g.scrollTop = e.currentTarget.scrollTop; }}
+          onkeydown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveEdit(); } }}
+        ></textarea>
+      </div>
       <div class="modal-actions">
-        <button onclick={() => finishEdit(false)}>Discard</button>
-        <button class="primary" onclick={() => finishEdit(true)}>Done — upload</button>
+        {#if editing.error}
+          <button onclick={() => startEdit({ path: editing.path })} disabled={editing.busy}>Re-download &amp; retry</button>
+          <button onclick={() => (editing = null)} disabled={editing.busy}>Close</button>
+        {:else}
+          <button onclick={discardOrArm} disabled={editing.busy}>
+            {editing.dirty && !editing.armDiscard ? 'Discard edits?' : 'Discard'}
+          </button>
+          <button class="primary" onclick={saveEdit} disabled={editing.busy}>
+            {editing.busy ? 'Saving…' : 'Save (Ctrl+S)'}
+          </button>
+        {/if}
       </div>
     </div>
   </div>
@@ -2421,4 +2484,10 @@
   .synclist { max-height: 340px; overflow-y: auto; padding: 4px 14px 10px; font-size: 12.5px; }
   .syncrow { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .syncrow.del { color: var(--danger, #e5484d); }
+  /* --- M5.2 built-in editor --- */
+  .editormodal { width: min(880px, 94vw); height: min(660px, 86vh); display: flex; flex-direction: column; padding: 0; }
+  .editorbody { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .gutter { margin: 0; padding: 8px 8px 8px 4px; min-width: 3.5em; text-align: right; overflow: hidden; user-select: none; color: var(--muted, #888); background: rgb(255 255 255 / 0.03); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; white-space: pre; }
+  .editarea { flex: 1; margin: 0; padding: 8px; border: 0; outline: none; resize: none; background: transparent; color: inherit; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; white-space: pre; overflow: auto; }
+  .editerror { padding: 8px 14px; font-size: 12.5px; color: var(--danger, #e5484d); border-bottom: 1px solid var(--border); }
 </style>

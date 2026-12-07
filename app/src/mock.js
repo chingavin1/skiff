@@ -196,6 +196,8 @@ export function installMock() {
         return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null };
       case 'set_settings':
         return {};
+      case 'read_edit_text':
+        return '# mock config\nname = skiff-demo\nport = 8080\n\n# edited in the built-in editor\nverbose = true\n';
       case 'edit_remote':
         return '/tmp/skiff-edit-mock.txt';
       case 'finish_edit':

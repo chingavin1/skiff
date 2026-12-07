@@ -85,11 +85,14 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
 
 - **Quick look**: preview text (256 KiB head), images and PDFs without
   a full download (ranged reads; size caps apply).
-- **Edit in editor**: downloads the file to a temp copy (8 MiB cap),
-  opens it in your `$VISUAL`/`$EDITOR` (or the Settings editor command)
-  inside a terminal. When you're done: **Done — upload** re-uploads it
-  (skipped if the remote changed in the meantime — size+mtime conflict
-  check), **Discard** throws the temp copy away.
+- **Built-in editor**: right-click → **Edit in editor** opens the file
+  (temp copy, 8 MiB cap, UTF-8 text) in an in-app editor with line
+  numbers. **Save (Ctrl+S)** writes it back — the upload is skipped if
+  the remote changed in the meantime (size+mtime conflict check) and
+  your buffer stays visible with a **Re-download & retry** option, so
+  edits are never lost silently. **Discard** is two-click-armed when
+  you have unsaved changes. Binary or non-UTF-8 files are refused with
+  a pointer to an external editor.
 
 ## Settings
 

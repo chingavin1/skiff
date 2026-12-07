@@ -74,8 +74,9 @@ rename, delete, new folder, paste, select all — plus quick-look,
 edit-in-editor, permissions (chmod/chown), symlink operations, bulk
 rename, directory compare and **folder sync/mirror** — one-way mirrors
 or a two-way update (newer file wins, never deletes), always behind a
-dry-run preview. Recursive **remote find** with glob patterns, progress
-and cancel.
+dry-run preview. A **built-in text editor** for remote files (line
+numbers, Ctrl+S, conflict-checked save). Recursive **remote find** with
+glob patterns, progress and cancel.
 
 ## Features at a glance
 
@@ -85,6 +86,7 @@ and cancel.
 | **Selection** | Click, Ctrl+click, Shift+range, Ctrl+A; selection size shown live in the status bar |
 | **File ops** | Upload, download, mkdir, rename, recursive delete (deepest-first), copy/move with progress |
 | **Sync** | Folder synchronize: mirror either direction or two-way update (newer wins, never deletes); dry-run preview; copies run through the transfer queue |
+| **Editor** | Built-in remote text editor: line-number gutter, Ctrl+S save with size+mtime conflict check, dirty-guarded discard |
 | **Keyboard** | F2 rename · F5 copy · F6 move · F7 new folder · Ctrl+V paste · Delete · Enter open · Backspace up · Ctrl+A select all |
 | **Sessions** | Saved connections, keychain-stored passwords, reconnect-on-startup, host-key trust store |
 | **Protocols** | SFTP, FTP/FTPS, WebDAV, SMB2/3 — all live, one `Proto` trait |
