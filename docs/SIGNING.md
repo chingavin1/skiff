@@ -5,6 +5,13 @@ side is wired so certificates drop straight into GitHub repo secrets;
 the workflows sign only when the secrets exist. Two purchases are
 calendar-time, not code-time (plan risk #5):
 
+> **This repo runs no GitHub Actions** (maintainer decision — no
+> cloud-build billing). The release workflow referenced below is
+> archived at `docs/workflows/release.yml` — inert. Until self-hosted
+> runners exist, run the signing steps locally with the same
+> environment variables (tauri-action consumes them identically), or
+> sign with the platform tools by hand.
+
 ## 0. Linux — GPG/RPM signing (FREE, done)
 
 Linux needs no paid certificate. The RPMs are signed with a GPG key
@@ -85,7 +92,8 @@ password). `release.yml` already passes both to tauri-action; the
 ## Verification checklist
 
 - [x] Linux GPG/RPM signing (free — key generated, RPMs signed, pubkey in repo)
-- [x] release.yml matrix + conditional signing env (YAML-validated)
+- [x] release.yml matrix + conditional signing env (YAML-validated;
+      archived at docs/workflows/ — repo runs no Actions)
 - [x] updater keypair generated + pubkey embedded
 - [x] manifest job fails loudly on missing signatures
 - [ ] Apple Developer Program membership (user)

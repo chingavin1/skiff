@@ -249,8 +249,9 @@ throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
 1. 🔶 Code signing — Linux GPG/RPM signing DONE (free: key generated,
    RPMs signed + verified, pubkey docs/skiff-public.key, install/verify
    steps in USER-GUIDE/FAQ/SIGNING). macOS/Windows scaffolded
-   (docs/SIGNING.md: purchases, secret names, plug-in points;
-   release.yml conditional) — BLOCKED on user procurement + secrets.
+   (docs/SIGNING.md: purchases, secret names, plug-in points; the
+   archived release workflow wires them conditionally) — BLOCKED on
+   user procurement; until then, signing steps run locally.
    Unsigned first-run steps documented in the FAQ.
 2. ✅ (scaffold) Tauri updater — plugin + registration, signing keypair
    generated (private key in ~/skiff-rc/keys/, never the repo), pubkey in
@@ -259,20 +260,22 @@ throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
    artifact, install-and-relaunch (tauri-plugin-process). Procedure in
    docs/UPDATER.md.
 3. 🔶 Installers — rpm built+tested locally (current RPM vehicle);
-   release.yml builds the full set per platform (dmg/app, deb/rpm/appimage,
-   nsis/msi) via tauri-action defaults; linux-arm64 via cross (stopgap,
-   noted in the workflow). Windows ARM runner + local deb/appimage builds
-   are follow-ups.
+   AppImage built locally via scripts/build-appimage.sh (FUSE-less
+   container workaround; 112 MB artifact, sha in SHA256SUMS-linux.txt).
+   Full cross-platform set (dmg/app, deb, nsis/msi) would need the
+   archived release workflow on self-hosted runners or manual per-OS
+   builds; linux-arm64 cross is noted in the archived workflow.
 4. ✅ Settings window — gear button in the tab bar; settings.json in the config
    dir (same pattern as sessions.json). Wired: editor command (overrides
    $VISUAL/$EDITOR for remote edit), global speed limit (KB/s, applied at
    startup + on save), verify-by-default, default proxy (stored; dialog
    pre-fill is a follow-up). Keys/logs sections land with those features.
-5. 🔶 CI — release.yml written + YAML-validated (macos-14 arm64/x86,
-   ubuntu-22.04 x86_64/aarch64-cross, windows-latest x86_64; conditional
-   signing; signature-check job that fails loudly). Execution blocked on
-   the repo billing/Actions issue; ci.yml (core checks, 3 OS) already
-   exists from earlier milestones.
+5. ❌ CI retired — the repo uses NO GitHub Actions (maintainer
+   decision: no cloud-build billing). release.yml, ci.yml and
+   macos-build.yml are archived at docs/workflows/ (inert — GitHub only
+   executes .github/workflows/). Local verification instead: cargo test
+   (core) + container builds + headless-Chromium mock-UI checks
+   (scripts/shots.mjs).
 6. ✅ Docs — docs/USER-GUIDE.md (install, connect incl. proxy/host-key,
    navigation, transfers incl. limits/verify/auto-reconnect, editing,
    settings) + docs/FAQ.md (12 questions: FTP proxy exclusion, WebDAV
@@ -331,5 +334,6 @@ target host: `webkit2gtk4.1`, `gtk3` — `sudo dnf install ./Skiff-*.rpm`
 resolves both automatically. Verified 2026-12-07: release build 3m38s,
 RPM contents + requires checked with rpm -qpl/-qpR.
 
-macOS builds are paused per user instruction (Actions billing blocked);
-this recipe is the stopgap for testable artifacts.
+macOS builds are paused per user instruction (no GitHub Actions —
+the maintainer will not pay for cloud builds); this recipe is the
+stopgap for testable artifacts.

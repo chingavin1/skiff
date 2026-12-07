@@ -60,13 +60,17 @@ between this and a working 0.1 → 0.2 update:
    install-and-relaunch step wires through `tauri-plugin-process`
    (follow-up: automatic; today restart manually after staging).
 
-## CI notes
+## Release automation notes
 
-Once the GitHub billing blocker clears, the release workflow should:
-build all targets → `tauri signer sign` any unsigned artifacts with the
-repo secret `TAURI_SIGNING_PRIVATE_KEY` → upload bundles + `.sig` +
-generate the per-platform manifest JSON → attach to the Release (or sync
-to the static host). The endpoint template above matches GitHub
+This repo runs **no GitHub Actions** (maintainer decision — no
+cloud-build billing). The release steps below are therefore done
+locally, or on a self-hosted runner using the archived workflow
+(`docs/workflows/release.yml`) if ever restored:
+build all targets → `tauri signer sign` any unsigned artifacts with
+`TAURI_SIGNING_PRIVATE_KEY` (today: local key file
+`~/skiff-rc/keys/skiff-uploader.key`) → upload bundles + `.sig` +
+generate the per-platform manifest JSON → attach to the Release (or
+sync to the static host). The endpoint template above matches GitHub
 Releases' asset URLs if you serve manifests from the same release.
 
 ## Verification status

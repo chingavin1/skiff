@@ -75,6 +75,7 @@ updater minisign key — free — is already in place), so in-app updates
 verify regardless.
 
 **Which platforms/architectures?**
-Windows, Linux, macOS × x86_64 and arm64. Linux RPMs are built and
-tested in-container today; the full signed matrix lands with the
-release workflow (see plan M4).
+Windows, Linux, macOS × x86_64 and arm64. Linux RPMs (GPG-signed)
+and AppImages are built and tested locally in-container today;
+macOS/Windows builds happen on their own hardware or a future
+self-hosted runner — this repo uses no GitHub Actions (see plan M4).

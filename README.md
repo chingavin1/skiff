@@ -1,7 +1,5 @@
 # Skiff
 
-![CI](https://github.com/chingavin1/skiff/actions/workflows/ci.yml/badge.svg)
-![macOS build](https://github.com/chingavin1/skiff/actions/workflows/macos-build.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
 A modern, open-source dual-pane file client for **FTP/FTPS, SFTP, WebDAV and
@@ -20,8 +18,8 @@ queue you can actually read, and a UI that feels at home on a Mac.
 > and **auto-reconnect** that resumes interrupted downloads. A
 > **settings window** and update check are in; Linux RPMs are
 > **GPG-signed** (free — key in the repo), update bundles are signed
-> with a minisign key, and the 3-OS × 2-arch release workflow is written
-> (awaits signing certs + CI unblock). See
+> with a minisign key, and builds/releases run **locally** — this
+> repo uses no GitHub Actions (no cloud-build billing). See
 > [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md),
 > [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/FAQ.md](docs/FAQ.md).
 
@@ -136,13 +134,15 @@ Import [docs/skiff-public.key](docs/skiff-public.key) once
 (`sudo rpm --import skiff-public.key`) and dnf verifies every install;
 key handling is documented in [docs/SIGNING.md](docs/SIGNING.md).
 
-The **release matrix workflow** (`.github/workflows/release.yml` — macOS
-arm64/x86_64, Linux x86_64/aarch64, Windows x86_64 → dmg, deb, rpm,
-AppImage, msi, nsis, plus signature-checked update bundles) is written
-and YAML-validated; it activates once signing certs and the CI billing
-blocker clear. The `macos-build` workflow is **paused** by maintainer
-decision. Every push runs the CI matrix (fmt + clippy + tests) on all
-three OSes.
+**No GitHub Actions** — this repo runs no CI by maintainer decision
+(no cloud-build billing). Everything is built and tested locally: the
+Fedora container produces the GPG-signed RPM and the AppImage
+(`scripts/build-appimage.sh`), and `cargo test` covers the core.
+Release artifacts + SHA256SUMS go onto GitHub Releases manually. A
+complete 3-OS × 2-arch release workflow (dmg, deb, rpm, AppImage, msi,
+nsis + signature-checked update bundles) is archived at
+[docs/workflows/](docs/workflows/) — inert there, ready to restore if
+self-hosted runners are ever used.
 
 ### Not in 1.0 (by design)
 
