@@ -9,6 +9,7 @@ license = "MIT"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+regex = "1"
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }

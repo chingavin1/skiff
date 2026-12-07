@@ -196,6 +196,8 @@ export function installMock() {
         return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true };
       case 'set_settings':
         return {};
+      case 'open_with_remote':
+        return '/tmp/skiff-open-mock.txt';
       case 'backup_name_cmd':
         return `${args.name}.bak-20261207120000`;
       case 'read_edit_text':
@@ -217,13 +219,20 @@ export function installMock() {
             { path: 'www/index.html', name: 'index.html', isDir: false, size: 14 * 1024, modifiedMs: NOW - Math.round(1 * DAY) },
           ];
           const pat = (args.pattern || '').trim();
+          const mode = args.mode || 'glob';
           let filtered = items;
           if (pat) {
-            const rx = new RegExp(
-              '^' + pat.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$',
-              'i'
-            );
-            filtered = items.filter((x) => rx.test(x.name));
+            if (mode === 'regex') {
+              // Mirrors the backend: regex tested against name AND path.
+              const rx = new RegExp(pat, 'i');
+              filtered = items.filter((x) => rx.test(x.name) || rx.test(x.path));
+            } else {
+              const rx = new RegExp(
+                '^' + pat.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$',
+                'i'
+              );
+              filtered = items.filter((x) => rx.test(x.name));
+            }
           }
           emit('find-progress', { findId: args.findId, scanned: 4, matched: filtered.length }).catch(() => {});
           return new Promise((r) => setTimeout(() => r([filtered, false, 12]), 600));

@@ -30,6 +30,7 @@ pub fn run() {
         read_edit_text,
         write_edit_text,
         backup_name_cmd,
+        open_with_remote,
             home_dir,
             list_local,
             walk_local,
@@ -400,6 +401,7 @@ fn entry_mtime_ms(e: &Entry) -> i64 {
         .unwrap_or(0)
 }
 
+#[allow(dead_code)] // M5.2: superseded by the in-app editor; kept for a future external-editor action.
 /// Launch `editor <file>` in a terminal emulator (M3-4 remote editing).
 /// Tries the common emulators per platform; the editor comes from
 /// $VISUAL/$EDITOR (whitespace-split, so "code --wait" works).
@@ -482,12 +484,81 @@ fn spawn_terminal(editor: &str, tmp: &std::path::Path) -> Result<(), String> {
     }
 }
 
-/// Download a remote file to a temp copy and open it in $EDITOR/$VISUAL
-/// (M3-4). The remote's size+mtime are recorded for the conflict check in
-/// `finish_edit`. 8 MiB cap — this is for configs and small text.
-/// M5.2 built-in editor: read the edit temp copy into the UI. Capped at
-/// the 8 MiB edit limit; non-UTF-8 content is refused (use an external
-/// editor for binary / legacy-encoding files).
+/// M5.4: open a file with the OS default application (xdg-open / open /
+/// cmd start). Detached — the temp copy is left for the OS to clean up.
+fn spawn_opener(tmp: &std::path::Path) -> Result<(), String> {
+    let file = tmp.to_string_lossy().to_string();
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&file)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("xdg-open: {e} — is xdg-utils installed?"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&file)
+            .spawn()
+            .map_err(|e| format!("open: {e}"))?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &file])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// M5.4: open a remote file with the OS default application. Temp-
+/// downloads (no edit session — nothing uploads back) and spawns
+/// xdg-open / open / start. 64 MiB cap.
+#[tauri::command]
+async fn open_with_remote(
+    state: State<'_, Sessions>,
+    id: String,
+    path: String,
+) -> Result<String, String> {
+    let proto = proto_of(&state, &id).await?;
+    let p = Path::new(&path);
+    let entry = proto.stat(p).await.map_err(|e| e.to_string())?;
+    if entry.is_dir {
+        return Err("cannot open a directory".into());
+    }
+    if entry.size > 64 * 1024 * 1024 {
+        return Err(format!(
+            "file is {} bytes — over the 64 MiB open-with cap",
+            entry.size
+        ));
+    }
+    let ext = path.rsplit('.').next().unwrap_or("bin").to_lowercase();
+    let tmp = std::env::temp_dir().join(format!(
+        "skiff-open-{}-{}.{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+        ext
+    ));
+    proto
+        .download_progress(
+            p,
+            tmp.as_path(),
+            &TransferOpts::default(),
+            Box::new(|_n: u64| true),
+        )
+        .await
+        .map_err(map_transfer_err)?;
+    spawn_opener(&tmp)?;
+    Ok(tmp.to_string_lossy().into_owned())
+}
+
 /// M5.3: format a backup name for `name` at the current instant (UTC).
 /// Used by the sync executor before overwrite copies.
 #[tauri::command]
@@ -499,6 +570,9 @@ fn backup_name_cmd(name: String) -> String {
     skiff_core::backup::backup_name(&name, ms)
 }
 
+/// M5.2 built-in editor: read the edit temp copy into the UI. Capped at
+/// the 8 MiB edit limit; non-UTF-8 content is refused (use an external
+/// editor for binary / legacy-encoding files).
 #[tauri::command]
 fn read_edit_text(path: String) -> Result<String, String> {
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -516,9 +590,11 @@ fn write_edit_text(path: String, contents: String) -> Result<(), String> {
     std::fs::write(&path, contents.as_bytes()).map_err(|e| e.to_string())
 }
 
+/// Download a remote file to a temp copy and open it in the built-in
+/// editor (M3-4 download + M5.2 in-app UI). The remote's size+mtime are
+/// recorded for the conflict check in `finish_edit`. 8 MiB cap.
 #[tauri::command]
 async fn edit_remote(
-    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     edits: State<'_, Edits>,
     id: String,
@@ -565,22 +641,9 @@ async fn edit_remote(
         },
     );
 
-    // M4 settings: an explicit editor command wins over $VISUAL/$EDITOR.
-    let editor_cfg = read_settings(&app)
-        .ok()
-        .and_then(|s| s.editor)
-        .filter(|e| !e.trim().is_empty());
-    let editor = editor_cfg
-        .or_else(|| std::env::var("VISUAL").ok())
-        .or_else(|| std::env::var("EDITOR").ok())
-        .unwrap_or_else(|| {
-            if cfg!(windows) {
-                "notepad".to_string()
-            } else {
-                "vim".to_string()
-            }
-        });
-    spawn_terminal(&editor, &tmp)?;
+    // M5.2: the in-app editor is the primary path — no external terminal
+    // spawn here anymore (spawn_terminal is kept for a future
+    // "edit with external editor" action).
     Ok(tmp.to_string_lossy().to_string())
 }
 
@@ -1535,12 +1598,20 @@ async fn remote_find(
     id: String,
     root: String,
     pattern: String,
+    mode: Option<String>,
     max_results: Option<u32>,
 ) -> Result<(Vec<FindItem>, bool, u32), String> {
     // (matches, truncated, directories_scanned)
     let proto = proto_of(&state, &id).await?;
     let limit = max_results.unwrap_or(2000) as usize;
     let match_all = pattern.trim().is_empty();
+    // M5.5: regex mode tests the pattern against name AND path (FileZilla
+    // parity); glob mode keeps the classic name-only case-insensitive match.
+    let rx = if mode.as_deref() == Some("regex") && !pattern.trim().is_empty() {
+        Some(regex::Regex::new(&pattern).map_err(|e| format!("invalid regex: {e}"))?)
+    } else {
+        None
+    };
     let cancel = Arc::new(AtomicBool::new(false));
     finds.0.lock().unwrap().insert(find_id.clone(), cancel.clone());
 
@@ -1570,7 +1641,11 @@ async fn remote_find(
             if e.is_symlink {
                 continue;
             }
-            if match_all || glob_match(&pattern, &e.name) {
+            let hit = match &rx {
+                Some(r) => r.is_match(&e.name) || r.is_match(&e.path.to_string_lossy()),
+                None => glob_match(&pattern, &e.name),
+            };
+            if match_all || hit {
                 let modified_ms = e
                     .modified
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())

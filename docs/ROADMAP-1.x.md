@@ -68,16 +68,20 @@ existing destinations via `backup_name_cmd` + the rename commands and
 skips a copy whose backup fails. Setting: `backupBeforeEdit` (default
 true) + settings-modal checkbox.
 
-### 5.4 "Open with" external app
-Context-menu action on remote files: temp download → spawn
-`xdg-open`/`open`/`start` (the terminal-spawn code from M3-4 already
-exists) → no upload-back. Small; completes the editing loop.
+### 5.4 "Open with" external app — ✅ DONE
+Context-menu action on remote files (**Open with system app**): temp
+download (64 MiB cap, no edit session — nothing uploads back) →
+`spawn_opener` fires `xdg-open` / `open` / `cmd start` detached. The
+temp copy is left for the OS to clean (same policy as external-editor
+temps).
 
-### 5.5 Regex remote search
-Extend `remote_find`: mode selector (glob default / regex), optional
-path matching (FileZilla parity). Core: regex crate (already in the
-tree via other deps? verify — else add `regex`, pure Rust, OSS) with
-the existing glob path kept; invalid-regex errors surfaced in the UI.
+### 5.5 Regex remote search — ✅ DONE
+`remote_find` grows a `mode` parameter: **Glob** (default, classic
+name-only case-insensitive) or **Regex** — the `regex` crate (pure
+Rust, OSS; added as a direct app-crate dependency since the find
+command lives there) tests the pattern against name AND path
+(FileZilla parity). Find panel: mode selector + mode-aware hint;
+invalid regex errors surface via the status line. Glob path untouched.
 
 ## M6 — power navigation & polish
 
@@ -146,4 +150,6 @@ Nothing here needs paid certs except 7.5 macOS notarization.
   discard, conflict-safe save via the edit session), mock-verified
 - 2026-12-07: **5.3 complete** — `backup_name` core helper (4 tests),
   edit-flow + sync wiring, `backupBeforeEdit` setting + checkbox
+- 2026-12-07: **5.4 + 5.5 complete** — open-with system app (temp
+  download + spawn), regex remote find (name+path, mode selector)
   (`core/src/sync.rs`, unit-tested). App wiring next.

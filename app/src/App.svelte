@@ -66,7 +66,7 @@
     return {
       id, sessionId: null, label: 'New tab', local: pane0(), remote: pane0(),
       histLocal: [], histRemote: [], pathDraft: { local: '', remote: '' },
-      find: { open: false, pattern: '', running: false, searched: false, results: [], scanned: 0, matched: 0, truncated: false, cancelled: false, findId: null },
+      find: { open: false, pattern: '', mode: 'glob', running: false, searched: false, results: [], scanned: 0, matched: 0, truncated: false, cancelled: false, findId: null },
       compare: { open: false, rows: [], diffOnly: true, comparedAt: 0 },
     };
   }
@@ -139,6 +139,18 @@
       editing = { path: entry.path, tmp, text, dirty: false, busy: false, error: '', armDiscard: false };
     } catch (e) {
       status = `Edit failed: ${e}`;
+    }
+  }
+
+  // M5.4: open a remote file with the OS default application (temp copy,
+  // no upload-back).
+  async function openWith(entry) {
+    try {
+      const tmp = await invoke('open_with_remote', { id: tab.sessionId, path: entry.path });
+      status = `Opened ${entry.path} with the system app (temp copy: ${tmp})`;
+      logLine(`open-with ${entry.path} → ${tmp}`);
+    } catch (e) {
+      status = `Open failed: ${e}`;
     }
   }
 
@@ -941,6 +953,7 @@
         id: t.sessionId,
         root: t.remote.path || '.',
         pattern: t.find.pattern,
+        mode: t.find.mode,
         maxResults: 2000,
       });
       // The tab may have been closed or switched away mid-search.
@@ -1687,10 +1700,14 @@
             <input
               class="findinput"
               type="text"
-              placeholder="name glob — *.log, backup* (empty = everything)"
+              placeholder={tab.find.mode === 'regex' ? 'regex on name + path (empty = everything)' : 'name glob — *.log, backup* (empty = everything)'}
               bind:value={tab.find.pattern}
               onkeydown={(e) => { if (e.key === 'Enter' && !tab.find.running) startFind(); }}
             />
+            <select class="findmode" title="Match mode" bind:value={tab.find.mode}>
+              <option value="glob">Glob</option>
+              <option value="regex">Regex</option>
+            </select>
             <button class="tbtn" disabled={tab.find.running || !tab.sessionId} onclick={startFind}>Go</button>
             {#if tab.find.running}
               <button class="tbtn" onclick={cancelFind}>Cancel</button>
@@ -1706,7 +1723,11 @@
             {:else if tab.find.searched}
               No matches under {tab.remote.path || '.'}.
             {:else}
-              Recursive name search on the remote session. Globs: * and ?, case-insensitive.
+              {#if tab.find.mode === 'regex'}
+                Recursive regex search on the remote session — the pattern is tested against name AND path.
+              {:else}
+                Recursive name search on the remote session. Globs: * and ?, case-insensitive.
+              {/if}
             {/if}
           </div>
           <div class="findrows">
@@ -1867,6 +1888,7 @@
       {#if ctx.pane === 'remote'}
         <button onclick={() => ctxAct((c) => openQuickLook(c.entry, c.pane))}>Quick look</button>
         <button onclick={() => ctxAct((c) => startEdit(c.entry))}>Edit in editor</button>
+        <button onclick={() => ctxAct((c) => openWith(c.entry))}>Open with system app</button>
         <button onclick={() => ctxAct((c) => openPerm(c.entry))}>Permissions…</button>
         {#if ctx.entry.isSymlink}
           <button onclick={() => ctxAct((c) => showLinkTarget(c.entry))}>Show target</button>
@@ -2523,4 +2545,5 @@
   .gutter { margin: 0; padding: 8px 8px 8px 4px; min-width: 3.5em; text-align: right; overflow: hidden; user-select: none; color: var(--muted, #888); background: rgb(255 255 255 / 0.03); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; white-space: pre; }
   .editarea { flex: 1; margin: 0; padding: 8px; border: 0; outline: none; resize: none; background: transparent; color: inherit; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; white-space: pre; overflow: auto; }
   .editerror { padding: 8px 14px; font-size: 12.5px; color: var(--danger, #e5484d); border-bottom: 1px solid var(--border); }
+  .findmode { background: var(--bg, #1b1b1f); color: inherit; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; padding: 3px 4px; }
 </style>

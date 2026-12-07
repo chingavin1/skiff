@@ -52,10 +52,12 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
   around. **Tabs** give independent sessions (Ctrl+T new, Ctrl+W close).
 - **Right-click** a file or folder for: download/upload, rename,
   delete, mkdir, permissions (chmod/chown on SFTP), symlink, bulk
-  rename, compare, quick look, edit in editor. Multi-select with
-  Ctrl/Shift — bulk operations act on the whole selection.
-- **Remote find** (magnifier): recursive glob search (`*`, `?`) with
-  progress and cancel; results jump straight to the file.
+  rename, compare, quick look, edit in the built-in editor, open with
+  the system app. Multi-select with Ctrl/Shift — bulk operations act on
+  the whole selection.
+- **Remote find** (magnifier): recursive glob (`*`, `?`) or **regex**
+  search — regex is tested against name *and* path — with progress and
+  cancel; results jump straight to the file.
 - **Compare**: diffs the local and remote directory of the current tab
   (one-way apply, with confirmation).
 - **Synchronize** (compare panel → Synchronize…): mirrors the two
