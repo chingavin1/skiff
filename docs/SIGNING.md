@@ -5,6 +5,25 @@ side is wired so certificates drop straight into GitHub repo secrets;
 the workflows sign only when the secrets exist. Two purchases are
 calendar-time, not code-time (plan risk #5):
 
+## 0. Linux — GPG/RPM signing (FREE, done)
+
+Linux needs no paid certificate. The RPMs are signed with a GPG key
+generated for this project:
+
+- Fingerprint: `489583A66B2E691B3F062024EF4A7B63B5059390`
+  (RSA-3072, sign-only, no expiry, no passphrase).
+- Private key + revocation certificate: `~/skiff-rc/keys/gnupg/`
+  (chmod 700, **outside the repo**; the revocation cert lives in
+  `openpgp-revocs.d/` — keep both safe).
+- Public key: `docs/skiff-public.key` (in the repo — public by design).
+- Signing happens in the build container (`dnf install rpm-sign`, then
+  `rpm --addsign` with a throwaway GNUPGHOME; temp key material is
+  wiped after each build).
+- Verification for users: `sudo rpm --import skiff-public.key` once,
+  then `rpm -K Skiff-*.rpm` → "digests signatures OK" (dnf install
+  verifies automatically once the key is in the system keyring).
+- Signed RPM (M4 state): sha256 `13e975c7ff8b60486913c3b7ac8307a639e7aab032331a2c49ea986f857269f8`.
+
 ## 1. macOS — Developer ID + notarization
 
 **Buy**: Apple Developer Program membership (USD 99/year, individual
@@ -65,6 +84,7 @@ password). `release.yml` already passes both to tauri-action; the
 
 ## Verification checklist
 
+- [x] Linux GPG/RPM signing (free — key generated, RPMs signed, pubkey in repo)
 - [x] release.yml matrix + conditional signing env (YAML-validated)
 - [x] updater keypair generated + pubkey embedded
 - [x] manifest job fails loudly on missing signatures

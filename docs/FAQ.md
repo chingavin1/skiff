@@ -60,6 +60,20 @@ Not yet — the updater is scaffolded (plugin, signing key, check button)
 and documented in `docs/UPDATER.md`; it activates when a release host
 and a signed 0.2.0 artifact exist.
 
+**The RPM/macOS/Windows builds aren't signed — is that safe?**
+Linux RPMs are GPG-signed (free; import `docs/skiff-public.key` once —
+`sudo rpm --import` — and dnf verifies every install). macOS and
+Windows signatures need paid certificates (Developer ID / Authenticode)
+that Skiff doesn't have yet; until they land, first-run steps:
+- **macOS**: the dmg is unsigned — right-click the app → **Open** →
+  **Open** again (or System Settings → Privacy & Security → "Open
+  Anyway"). Verify the download's sha256 against the release notes.
+- **Windows**: SmartScreen shows "Windows protected your PC" —
+  **More info → Run anyway**. Verify the sha256 first.
+Update bundles are signed independently of code-signing certs (the
+updater minisign key — free — is already in place), so in-app updates
+verify regardless.
+
 **Which platforms/architectures?**
 Windows, Linux, macOS × x86_64 and arm64. Linux RPMs are built and
 tested in-container today; the full signed matrix lands with the

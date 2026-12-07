@@ -246,10 +246,12 @@ Acceptance: edit a remote config in $EDITOR and see it updated server-side;
 throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
 
 ### M4 — packaging, trust, 1.0 (~2–3 weeks)
-1. ✅ (scaffold) Code signing — docs/SIGNING.md: exact purchases (Apple
-   Developer Program, OV/EV or Azure Trusted Signing cert), secret names,
-   plug-in points; release.yml passes signing env conditionally (no-op
-   until secrets exist). BLOCKED on user procurement + repo secrets.
+1. 🔶 Code signing — Linux GPG/RPM signing DONE (free: key generated,
+   RPMs signed + verified, pubkey docs/skiff-public.key, install/verify
+   steps in USER-GUIDE/FAQ/SIGNING). macOS/Windows scaffolded
+   (docs/SIGNING.md: purchases, secret names, plug-in points;
+   release.yml conditional) — BLOCKED on user procurement + secrets.
+   Unsigned first-run steps documented in the FAQ.
 2. ✅ (scaffold) Tauri updater — plugin + registration, signing keypair
    generated (private key in ~/skiff-rc/keys/, never the repo), pubkey in
    tauri.conf.json, Settings 'Check for updates' button (mock-verified).

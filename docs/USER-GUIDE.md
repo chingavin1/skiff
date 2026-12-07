@@ -6,10 +6,18 @@ navigating, transferring, editing and settings.
 
 ## Installing
 
-- **Linux (RPM)**: `sudo dnf install Skiff-0.1.0-1.x86_64.rpm` (pulls
-  webkit2gtk-4.1/gtk3 automatically). Other Linux bundles (deb,
-  AppImage) and Windows installers (msi/nsis) ship with the release
-  matrix; macOS uses the signed dmg.
+- **Linux (RPM)**: verify and install with signature checking:
+
+  ```sh
+  sudo rpm --import skiff-public.key        # once (file ships in docs/)
+  sudo dnf install Skiff-0.1.0-1.x86_64.rpm # pulls webkit2gtk-4.1/gtk3
+  ```
+
+  The RPM is GPG-signed (key fingerprint in `docs/SIGNING.md`); dnf
+  verifies it automatically once the public key is imported. Other
+  Linux bundles (deb, AppImage) and Windows installers (msi/nsis) ship
+  with the release matrix; macOS uses the dmg (unsigned until the
+  Developer ID lands — see the FAQ for first-run steps).
 - Updates: Settings → **Check for updates** (see `docs/UPDATER.md` for
   the release procedure; the public update endpoint is not live yet).
 
