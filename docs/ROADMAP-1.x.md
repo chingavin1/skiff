@@ -259,9 +259,22 @@ toolbar toggles.
 - Notes: `color-mix()`/accent rendering on real desktops untested
   (no desktop in the container); keymap covers the pane/tab actions —
   modal-internal keys (editor Ctrl+S, find Enter) stay as-is.
-- **7.4 Localization** — i18n extraction (hand-rolled `$t()` or
-  svelte-i18n), `en` baseline + first translation to prove the
-  pipeline.
+### 7.4 Localization — ✅ DONE
+
+i18n for the GUI, hand-rolled (no svelte-i18n dependency):
+
+- `app/src/i18n.js`: `TABLES = { en, de }` — en = baseline (source
+  strings extracted from App.svelte), de = first translation. Runtime
+  `tr(key)` in App.svelte falls back en → key, so a missing de entry
+  can never break the UI. 189 keys, full de coverage.
+- Extraction was scripted (text nodes, `title=`/`placeholder=` attrs,
+  static `status = '...'` literals; dynamic/interpolated values and
+  code regions skipped); backend `settings.language` field +
+  Settings → Language dropdown (English/Deutsch, applied live,
+  persisted); M7.3 keymap action labels are translation keys too.
+- Verified in the mock-UI screenshot run: German UI assertions +
+  `docs/screenshots/settings-de.png`.
+
 - **7.5 Portable/install breadth** — Windows portable zip, macOS
   notarized DMG (needs the cert decision from SIGNING.md).
 

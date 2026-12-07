@@ -286,5 +286,24 @@ await sleep(300);
 console.log('toggle reloaded:', await page.evaluate(() => { const l = [...document.querySelectorAll('.chkline')].find(x => x.textContent.includes('Synchronize')); const cb = l?.querySelector('input'); return cb ? String(cb.checked) : 'NONE'; }));
 await page.evaluate(() => { const b = [...document.querySelectorAll('.modal-actions button')].find(x => x.textContent.trim() === 'Cancel'); b?.click(); });
 
+// --- M7.4 localization ---
+await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '\u2699'); b?.click(); });
+await sleep(300);
+await page.evaluate(() => { const sel = [...document.querySelectorAll('select')].find(x => [...x.options].some(o => o.value === 'de')); if (sel) { sel.value = 'de'; sel.dispatchEvent(new Event('change', { bubbles: true })); } });
+await sleep(300);
+console.log('german ui:', await page.evaluate(() => {
+  const txt = document.body.textContent;
+  return JSON.stringify({
+    save: [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Speichern'),
+    servers: txt.includes('Server') && !txt.includes('Servers'),
+    shortcuts: txt.includes('Tastaturkürzel'),
+    langSelect: [...document.querySelectorAll('select')].some(x => x.value === 'de'),
+  });
+}));
+await shot('settings-de');
+// back to English so later runs start clean
+await page.evaluate(() => { const sel = [...document.querySelectorAll('select')].find(x => [...x.options].some(o => o.value === 'en')); if (sel) { sel.value = 'en'; sel.dispatchEvent(new Event('change', { bubbles: true })); } });
+await page.evaluate(() => { const b = [...document.querySelectorAll('.modal-actions button')].find(x => ['Cancel', 'Abbrechen'].includes(x.textContent.trim())); b?.click(); });
+
 await browser.close();
 console.log('DONE');

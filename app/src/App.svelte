@@ -2,6 +2,18 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import DirTree from './lib/DirTree.svelte';
+  import { TABLES } from './i18n';
+
+  // M7.4 i18n: reactive locale + tr() (falls back to English, then key).
+  let locale = $state('en');
+  function tr(key, vars) {
+    const table = TABLES[locale] || TABLES.en;
+    let out = table[key] ?? TABLES.en[key] ?? key;
+    if (vars) {
+      for (const [k, v] of Object.entries(vars)) out = out.split('{' + k + '}').join(v);
+    }
+    return out;
+  }
 
   // ---------------------------------------------------------------- state
 
@@ -51,6 +63,7 @@
           keymap: settings.keymap || {},
           showSyncBtn: settings.showSyncBtn !== false,
           showStatusBar: settings.showStatusBar !== false,
+          language: settings.language || 'en',
         },
       });
       settingsOpen = false;
@@ -118,11 +131,12 @@
     invoke('get_settings').then((s) => {
       settings = s;
       applyAccent(s.accent);
+      locale = s.language || 'en';
     }).catch(() => {});
   });
   let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', mask: '', group: '', useAgent: false, ftpEncoding: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
-  let status = $state('No connection — add a server to begin.');
+  let status = $state(tr('no_connection_add_a_server_to_begin'));
   let homeDir = $state('');
   let homeRoot = $state('');
 
@@ -742,7 +756,7 @@
     t.label = 'New tab';
     t.remote = pane0();
     t.pathDraft.remote = '';
-    status = 'Disconnected.';
+    status = tr('disconnected');
   }
 
   // ---------------------------------------------------------------- ops
@@ -781,7 +795,7 @@
   async function deleteItems(side, entriesArg) {
     const p = side === 'local' ? tab.local : tab.remote;
     const items = entriesArg || p.entries.filter((e) => p.sel.includes(e.path));
-    if (!items.length) { status = 'Select an item first.'; return; }
+    if (!items.length) { status = tr('select_an_item_first'); return; }
     const dirs = items.filter((e) => e.isDir);
     const msg = dirs.length
       ? `Delete ${items.length} item(s), including ${dirs.length} folder(s) with their contents?`
@@ -809,7 +823,7 @@
   function setClipboard(mode, side) {
     const p = side === 'local' ? tab.local : tab.remote;
     const items = p.entries.filter((e) => p.sel.includes(e.path));
-    if (!items.length) { status = 'Select an item first.'; return; }
+    if (!items.length) { status = tr('select_an_item_first'); return; }
     clipboard = { mode, fromSide: side, items: items.map((e) => ({ pane: side, path: e.path, name: e.name, isDir: e.isDir, size: e.size })) };
     status = `${items.length} item(s) ${mode === 'copy' ? 'copied' : 'cut'} — paste into the other pane`;
   }
@@ -817,7 +831,7 @@
   async function paste(side) {
     if (!clipboard) return;
     if (side === 'local' && !tab.local.path) return;
-    if (side === 'remote' && !tab.sessionId) { status = 'Connect to a server first.'; return; }
+    if (side === 'remote' && !tab.sessionId) { status = tr('connect_to_a_server_first'); return; }
     await pasteItems(clipboard.items, clipboard.fromSide, side, clipboard.mode);
     if (clipboard.mode === 'move') {
       // sources are deleted by per-item after-hooks on success
@@ -862,7 +876,7 @@
     } catch { /* destination unreadable — treat as empty */ }
 
     const flat = await expand(items, fromSide);
-    if (!flat.length) { status = 'Nothing to transfer.'; return; }
+    if (!flat.length) { status = tr('nothing_to_transfer'); return; }
 
     const list = [];
     const conflicts = [];
@@ -905,7 +919,7 @@
       if (action === 'skip') {
         const bad = new Set(conflicts.map((c) => c.dst));
         const kept = list.filter((x) => !bad.has(x.dst));
-        if (!kept.length) { status = 'All transfers skipped.'; return; }
+        if (!kept.length) { status = tr('all_transfers_skipped'); return; }
         enqueue(kept);
         return;
       }
@@ -1217,7 +1231,7 @@
   function runCompare() {
     const t = tab;
     if (!t.sessionId) {
-      status = 'Connect to a server first.';
+      status = tr('connect_to_a_server_first');
       return;
     }
     const L = new Map(t.local.entries.map((e) => [e.name, e]));
@@ -1256,7 +1270,7 @@
     const toCopy = t.compare.rows.filter((r) => r.status === 'differs' || r.status === 'right');
     const toDelete = t.compare.rows.filter((r) => r.status === 'left');
     if (!toCopy.length && !toDelete.length) {
-      status = 'Nothing to apply — the directories already match.';
+      status = tr('nothing_to_apply_the_directories_already_match');
       return;
     }
     const ok = await askCompareApply(toCopy.length, toDelete.length);
@@ -1306,7 +1320,7 @@
 
   async function openSync() {
     if (!tab.sessionId) {
-      status = 'Connect to a server first.';
+      status = tr('connect_to_a_server_first');
       return;
     }
     if (!tab.compare.rows.length) runCompare();
@@ -1340,7 +1354,7 @@
     const plan = syncPlan;
     if (!plan || !t.sessionId || syncBusy) return;
     if (plan.copies.length + plan.deletes.length === 0) {
-      status = 'Nothing to sync — folders already match.';
+      status = tr('nothing_to_sync_folders_already_match');
       syncOpen = false;
       return;
     }
@@ -1546,7 +1560,7 @@
   function openBulkRename(side) {
     const p = side === 'local' ? tab.local : tab.remote;
     if (p.sel.length < 2) {
-      status = 'Select 2 or more items first.';
+      status = tr('select_2_or_more_items_first');
       return;
     }
     bulkRen = { side, mode: 'regex', pattern: '', replace: '', ci: true, prefix: '', start: 1, pad: 2, suffix: '', busy: false };
@@ -1557,7 +1571,7 @@
     if (!b || b.busy) return;
     const changes = bulkRows.filter((r) => !r.problem && r.next !== r.old);
     if (!changes.length) {
-      status = 'Nothing to rename.';
+      status = tr('nothing_to_rename');
       return;
     }
     b.busy = true;
@@ -1758,15 +1772,15 @@
 <div class="window">
   <div class="titlebar" data-tauri-drag-region>
     <span class="title" data-tauri-drag-region>Skiff{tab.sessionId ? ` — ${tab.label}` : ''}</span>
-    <button class="tbtn" title="Transfer log" onclick={() => (logOpen = !logOpen)}>📋</button>
-    <button class="tbtn" title="Transfers" onclick={() => (queueOpen = !queueOpen)}>⇅</button>
+    <button class="tbtn" title={tr('transfer_log')} onclick={() => (logOpen = !logOpen)}>📋</button>
+    <button class="tbtn" title={tr('transfers')} onclick={() => (queueOpen = !queueOpen)}>⇅</button>
   </div>
 
   <div class="body">
     <aside class="sidebar">
-      <div class="side-h">Servers</div>
+      <div class="side-h">{tr('servers')}</div>
       {#each sessionGroups as g (g.name || '__ungrouped__')}
-        {#if g.name}<div class="side-group" title="Session group">{g.name}</div>{/if}
+        {#if g.name}<div class="side-group" title={tr('session_group')}>{g.name}</div>{/if}
         {#each g.items as s (s.id)}
           <div class="side-item" class:active={s.id === tab.sessionId} class:dragover={dragOverId === s.id}
             draggable="true"
@@ -1777,16 +1791,16 @@
             <span class="dot" style:background={s.protocol === 'sftp' ? '#28c840' : 'var(--accent, #0a84ff)'}></span>
             <span>{s.id}</span>
             <span class="kind">{s.protocol.toUpperCase()}</span>
-            <button class="side-del" title="Forget this connection" onclick={(e) => { e.stopPropagation(); deleteSaved(s.id); }}>✕</button>
+            <button class="side-del" title={tr('forget_this_connection')} onclick={(e) => { e.stopPropagation(); deleteSaved(s.id); }}>✕</button>
           </div>
         {/each}
       {/each}
       {#if !sessions.length}
-        <div class="side-empty">No servers yet</div>
+        <div class="side-empty">{tr('no_servers_yet')}</div>
       {/if}
-      <button class="side-add" onclick={() => (connectOpen = true)}>＋ New connection…</button>
+      <button class="side-add" onclick={() => (connectOpen = true)}>{tr('new_connection')}</button>
       {#if active}
-        <div class="side-h">Session</div>
+        <div class="side-h">{tr('session')}</div>
         <button class="side-add" onclick={disconnect}>⏻ Disconnect {active.id}</button>
       {/if}
     </aside>
@@ -1796,11 +1810,11 @@
         {#each tabs as t (t.id)}
           <div class="tab" class:on={t.id === activeTabId} onclick={() => switchTab(t.id)} title={t.sessionId ? t.sessionId : 'No session — Ctrl+T to connect'}>
             <span class="tlabel">{t.label}</span>
-            <button class="tclose" title="Close tab (Ctrl+W)" onclick={(e) => { e.stopPropagation(); closeTab(t.id); }}>✕</button>
+            <button class="tclose" title={tr('close_tab_ctrl_w')} onclick={(e) => { e.stopPropagation(); closeTab(t.id); }}>✕</button>
           </div>
         {/each}
-        <button class="tnew" title="New connection (Ctrl+T)" onclick={() => (connectOpen = true)}>＋</button>
-        <button class="tnew" title="Settings" onclick={openSettings}>⚙</button>
+        <button class="tnew" title={tr('new_connection_ctrl_t')} onclick={() => (connectOpen = true)}>＋</button>
+        <button class="tnew" title={tr('settings')} onclick={openSettings}>⚙</button>
       </div>
       <div class="panes">
         <div class="pane-col">
@@ -1836,11 +1850,9 @@
 
       {#if logOpen}
         <div class="queue log">
-          <div class="queue-head">
-            Transfer log
-            <span class="spacer"></span>
-            <button class="tbtn" onclick={async () => { try { logPath = await invoke('save_log', { contents: logLines.join('\n') }); status = `Log saved: ${logPath}`; } catch (e) { status = String(e); } }}>💾 Save</button>
-            <button class="tbtn" onclick={() => (logLines = [])}>Clear</button>
+          <div class="queue-head">{tr('transfer_log')}<span class="spacer"></span>
+            <button class="tbtn" onclick={async () => { try { logPath = await invoke('save_log', { contents: logLines.join('\n') }); status = `Log saved: ${logPath}`; } catch (e) { status = String(e); } }}>{tr('save')}</button>
+            <button class="tbtn" onclick={() => (logLines = [])}>{tr('clear')}</button>
             <button class="tbtn" onclick={() => (logOpen = false)}>✕</button>
           </div>
           <pre class="logpre">{logLines.join('\n') || 'No activity yet.'}{logPath ? `\nsaved to ${logPath}` : ''}</pre>
@@ -1849,32 +1861,28 @@
 
       {#if queueOpen}
         <div class="queue">
-          <div class="queue-head">
-            Transfers <span class="count">{transfers.length}</span>
-            <canvas class="spark" width="320" height="64" bind:this={sparkCanvas} title="Aggregate transfer speed (last 90 s)"></canvas>
-            <label class="pool" title="Global speed limit for all transfers (KiB/s)">Limit
-              <input class="limin" type="number" min="0" step="any" placeholder="off" bind:value={limitKbps} onchange={applyLimit} />
+          <div class="queue-head">{tr('transfers')}<span class="count">{transfers.length}</span>
+            <canvas class="spark" width="320" height="64" bind:this={sparkCanvas} title={tr('aggregate_transfer_speed_last_90_s')}></canvas>
+            <label class="pool" title={tr('global_speed_limit_for_all_transfers_kib_s')}>{tr('limit')}<input class="limin" type="number" min="0" step="any" placeholder={tr('off')} bind:value={limitKbps} onchange={applyLimit} />
             </label>
-            <label class="pool" title="Re-hash every transfer after completion (SHA-256, local vs remote re-read)">Verify
-              <input type="checkbox" bind:checked={verifyOn} onchange={applyVerify} />
+            <label class="pool" title={tr('re_hash_every_transfer_after_completion_sha_256_local_vs_remote_re_read')}>{tr('verify')}<input type="checkbox" bind:checked={verifyOn} onchange={applyVerify} />
             </label>
             <span class="spacer"></span>
-            <label class="pool">Parallel
-              <select bind:value={poolLimit} onchange={pump}>
+            <label class="pool">{tr('parallel')}<select bind:value={poolLimit} onchange={pump}>
                 <option value={1}>1</option>
                 <option value={2}>2</option>
                 <option value={4}>4</option>
                 <option value={8}>8</option>
               </select>
             </label>
-            <button class="tbtn" title="Remove finished transfers" onclick={clearFinished}>Clear finished</button>
+            <button class="tbtn" title={tr('remove_finished_transfers')} onclick={clearFinished}>{tr('clear_finished')}</button>
           </div>
           {#if restoreOffer}
             <div class="qrow">
-              <span class="qname" title="Unfinished transfers from your last session">⟲ {restoreOffer.items.length} unfinished transfer{restoreOffer.items.length === 1 ? '' : 's'} — downloads resume where possible, uploads restart</span>
+              <span class="qname" title={tr('unfinished_transfers_from_your_last_session')}>⟲ {restoreOffer.items.length} unfinished transfer{restoreOffer.items.length === 1 ? '' : 's'} — downloads resume where possible, uploads restart</span>
               <span class="spacer"></span>
-              <button class="tbtn" onclick={acceptRestore}>Resume</button>
-              <button class="tbtn" onclick={dismissRestore}>Discard</button>
+              <button class="tbtn" onclick={acceptRestore}>{tr('resume')}</button>
+              <button class="tbtn" onclick={dismissRestore}>{tr('discard')}</button>
             </div>
           {/if}
           {#each transfers as t (t.id)}
@@ -1886,19 +1894,19 @@
               </span>
               <span class="qbtns">
                 {#if t.status === 'running'}
-                  <button title="Pause" onclick={() => pauseItem(t)}>⏸</button>
+                  <button title={tr('pause')} onclick={() => pauseItem(t)}>⏸</button>
                 {/if}
                 {#if ['paused', 'error', 'cancelled'].includes(t.status)}
-                  <button title="Resume / retry" onclick={() => resumeItem(t)}>▶</button>
+                  <button title={tr('resume_retry')} onclick={() => resumeItem(t)}>▶</button>
                 {/if}
                 {#if t.status === 'running' || t.status === 'paused'}
-                  <button title="Cancel" onclick={() => cancelItem(t)}>✕</button>
+                  <button title={tr('cancel')} onclick={() => cancelItem(t)}>✕</button>
                 {/if}
               </span>
             </div>
           {/each}
           {#if !transfers.length}
-            <div class="qrow empty">No transfers yet — drag files between panes, or use the buttons above a pane.</div>
+            <div class="qrow empty">{tr('no_transfers_yet_drag_files_between_panes_or_use_the_buttons_above_a_pane')}</div>
           {/if}
         </div>
       {/if}
@@ -1914,13 +1922,13 @@
               bind:value={tab.find.pattern}
               onkeydown={(e) => { if (e.key === 'Enter' && !tab.find.running) startFind(); }}
             />
-            <select class="findmode" title="Match mode" bind:value={tab.find.mode}>
-              <option value="glob">Glob</option>
-              <option value="regex">Regex</option>
+            <select class="findmode" title={tr('match_mode')} bind:value={tab.find.mode}>
+              <option value="glob">{tr('glob')}</option>
+              <option value="regex">{tr('regex')}</option>
             </select>
-            <button class="tbtn" disabled={tab.find.running || !tab.sessionId} onclick={startFind}>Go</button>
+            <button class="tbtn" disabled={tab.find.running || !tab.sessionId} onclick={startFind}>{tr('go')}</button>
             {#if tab.find.running}
-              <button class="tbtn" onclick={cancelFind}>Cancel</button>
+              <button class="tbtn" onclick={cancelFind}>{tr('cancel')}</button>
             {:else}
               <button class="tbtn" onclick={() => (tab.find.open = false)}>✕</button>
             {/if}
@@ -1947,7 +1955,7 @@
                 <span class="qmeta fpath">{f.path}</span>
                 <span class="qmeta">{f.isDir ? '' : fmtSize(f.size)}</span>
                 <span class="qmeta">{fmtTime(f.modifiedMs)}</span>
-                <span class="qbtns"><button title="Reveal in remote pane" onclick={() => revealFind(f)}>→ pane</button></span>
+                <span class="qbtns"><button title={tr('reveal_in_remote_pane')} onclick={() => revealFind(f)}>{tr('pane')}</button></span>
               </div>
             {/each}
           </div>
@@ -1956,20 +1964,16 @@
 
       {#if tab.compare.open}
         <div class="queue cmppanel">
-          <div class="queue-head">
-            Compare
-            <span class="cmppaths" title="Local pane ⇄ remote pane">{tab.local.path || '—'} ⇄ {tab.remote.path || '.'}</span>
-            <label class="pool"><input type="checkbox" bind:checked={tab.compare.diffOnly} /> differences only</label>
-            <button class="tbtn" title="Re-run the comparison" onclick={runCompare}>↻</button>
-            <button class="tbtn wide" onclick={applyCompare} disabled={!tab.sessionId}>Make left like right →</button>
+          <div class="queue-head">{tr('compare')}<span class="cmppaths" title={tr('local_pane_remote_pane')}>{tab.local.path || '—'} ⇄ {tab.remote.path || '.'}</span>
+            <label class="pool"><input type="checkbox" bind:checked={tab.compare.diffOnly} />{tr('differences_only')}</label>
+            <button class="tbtn" title={tr('re_run_the_comparison')} onclick={runCompare}>↻</button>
+            <button class="tbtn wide" onclick={applyCompare} disabled={!tab.sessionId}>{tr('make_left_like_right')}</button>
             {#if settings?.showSyncBtn !== false}
-            <button class="tbtn wide" onclick={openSync} disabled={!tab.sessionId}>Synchronize…</button>
+            <button class="tbtn wide" onclick={openSync} disabled={!tab.sessionId}>{tr('synchronize')}</button>
             {/if}
             <button class="tbtn" onclick={() => (tab.compare.open = false)}>✕</button>
           </div>
-          <div class="findstatus">
-            Directories: by existence. Files: by size + mtime (±2s). Apply copies right→left (folders expand, overwrites) and deletes left-only items.
-          </div>
+          <div class="findstatus">{tr('directories_by_existence_files_by_size_mtime_2s_apply_copies_right_left_folders_expand_overwrites_and_deletes_left_only_items')}</div>
           <div class="findrows">
             {#each (tab.compare.diffOnly ? tab.compare.rows.filter((r) => r.status !== 'same') : tab.compare.rows) as r (r.name)}
               <div class="qrow" title="{r.left?.path || '—'} ⇄ {r.right?.path || '—'}">
@@ -1980,7 +1984,7 @@
               </div>
             {/each}
             {#if !tab.compare.rows.length}
-              <div class="qrow empty">Press ↻ to compare the two panes.</div>
+              <div class="qrow empty">{tr('press_to_compare_the_two_panes')}</div>
             {/if}
           </div>
         </div>
@@ -1998,7 +2002,7 @@
         {#if settings?.showStatusBar !== false}
         <span>{status}</span>
         {/if}
-        <span class="badge">0.1.0-dev</span>
+        <span class="badge">{tr('0_1_0_dev')}</span>
       </div>
     </main>
   </div>
@@ -2016,20 +2020,20 @@
         onkeydown={(e) => { if (e.key === 'Enter') gotoPath(side, pathDraft[side]); }}
         placeholder={side === 'local' ? 'path…' : 'remote path…'}
       />
-      <button class="tbtn" title="Up" onclick={() => up(side)}>↑</button>
-      <button class="tbtn" title="Refresh" onclick={() => (side === 'local' ? loadLocal(tab.local.path, true) : loadRemote(tab.remote.path || '.', true))}>⟳</button>
-      <button class="tbtn" title="New folder (F7)" onclick={() => mkdir(side)}>＋</button>
+      <button class="tbtn" title={tr('up')} onclick={() => up(side)}>↑</button>
+      <button class="tbtn" title={tr('refresh')} onclick={() => (side === 'local' ? loadLocal(tab.local.path, true) : loadRemote(tab.remote.path || '.', true))}>⟳</button>
+      <button class="tbtn" title={tr('new_folder_f7_2')} onclick={() => mkdir(side)}>＋</button>
       {#if side === 'local'}
-        <button class="tbtn wide" title="Upload selected (F5→paste, or drag)" onclick={() => pasteItems(tab.local.entries.filter((e) => tab.local.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'local', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'local', 'remote', 'copy')} disabled={!active}>⬆ Upload</button>
+        <button class="tbtn wide" title={tr('upload_selected_f5_paste_or_drag')} onclick={() => pasteItems(tab.local.entries.filter((e) => tab.local.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'local', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'local', 'remote', 'copy')} disabled={!active}>{tr('upload')}</button>
       {:else}
-        <button class="tbtn wide" title="Download selected" onclick={() => pasteItems(tab.remote.entries.filter((e) => tab.remote.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'remote', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'remote', 'local', 'copy')} disabled={!active}>⬇ Download</button>
-        <button class="tbtn" title="Find on this server (Ctrl+F)" onclick={() => (tab.find.open = !tab.find.open)}>🔍</button>
+        <button class="tbtn wide" title={tr('download_selected')} onclick={() => pasteItems(tab.remote.entries.filter((e) => tab.remote.sel.includes(e.path) && !e.isDir).map((e) => ({ pane: 'remote', path: e.path, name: e.name, isDir: e.isDir, size: e.size })), 'remote', 'local', 'copy')} disabled={!active}>{tr('download')}</button>
+        <button class="tbtn" title={tr('find_on_this_server_ctrl_f')} onclick={() => (tab.find.open = !tab.find.open)}>🔍</button>
       {/if}
-      <button class="tbtn" title="Compare the two panes (Ctrl+D)" onclick={() => { tab.compare.open = !tab.compare.open; if (tab.compare.open) runCompare(); }}>⇄</button>
+      <button class="tbtn" title={tr('compare_the_two_panes_ctrl_d')} onclick={() => { tab.compare.open = !tab.compare.open; if (tab.compare.open) runCompare(); }}>⇄</button>
       <span class="spacer"></span>
-      <button class="tbtn sbtn" class:on={p.sort === 'name'} title="Sort by name" onclick={() => toggleSort(side, 'name')}>Name{p.sort === 'name' ? (p.asc ? '↑' : '↓') : ''}</button>
-      <button class="tbtn sbtn" class:on={p.sort === 'size'} title="Sort by size" onclick={() => toggleSort(side, 'size')}>Size{p.sort === 'size' ? (p.asc ? '↑' : '↓') : ''}</button>
-      <button class="tbtn sbtn" class:on={p.sort === 'date'} title="Sort by date" onclick={() => toggleSort(side, 'date')}>Date{p.sort === 'date' ? (p.asc ? '↑' : '↓') : ''}</button>
+      <button class="tbtn sbtn" class:on={p.sort === 'name'} title={tr('sort_by_name')} onclick={() => toggleSort(side, 'name')}>Name{p.sort === 'name' ? (p.asc ? '↑' : '↓') : ''}</button>
+      <button class="tbtn sbtn" class:on={p.sort === 'size'} title={tr('sort_by_size')} onclick={() => toggleSort(side, 'size')}>Size{p.sort === 'size' ? (p.asc ? '↑' : '↓') : ''}</button>
+      <button class="tbtn sbtn" class:on={p.sort === 'date'} title={tr('sort_by_date')} onclick={() => toggleSort(side, 'date')}>Date{p.sort === 'date' ? (p.asc ? '↑' : '↓') : ''}</button>
       <button class="tbtn" title={p.showHidden ? 'Hide hidden files' : 'Show hidden files'} onclick={() => (p.showHidden = !p.showHidden)}>{p.showHidden ? '👁' : '👁‍🗨'}</button>
     </div>
     <div
@@ -2076,7 +2080,7 @@
         </div>
       {/each}
       {#if p.loading}
-        <div class="row empty">Loading…</div>
+        <div class="row empty">{tr('loading')}</div>
       {:else if !list.length}
         <div class="row empty">{side === 'remote' && !tab.sessionId ? 'Connect to a server to browse.' : 'Empty folder'}</div>
       {/if}
@@ -2091,35 +2095,35 @@
   <div class="ctx" style:left={ctx.x + 'px'} style:top={ctx.y + 'px'}>
     {#if ctx.entry}
       {#if ctx.entry.isDir}
-        <button onclick={() => ctxAct((c) => openEntry(c.pane, c.entry))}>Open</button>
+        <button onclick={() => ctxAct((c) => openEntry(c.pane, c.entry))}>{tr('open')}</button>
       {/if}
       <button onclick={() => ctxAct((c) => pasteItems([c.entry], c.pane, c.pane === 'local' ? 'remote' : 'local', 'copy'))} disabled={!active}>
         {ctx.pane === 'remote' ? '⬇ Download' : '⬆ Upload'} to {ctx.pane === 'remote' ? 'Local' : 'Remote'}
       </button>
-      <button onclick={() => ctxAct((c) => setClipboard('copy', c.pane))}>Copy (F5)</button>
-      <button onclick={() => ctxAct((c) => setClipboard('move', c.pane))}>Move (F6)</button>
-      <button onclick={() => ctxAct((c) => renameItem(c.pane, c.entry))}>Rename (F2)</button>
+      <button onclick={() => ctxAct((c) => setClipboard('copy', c.pane))}>{tr('copy_f5')}</button>
+      <button onclick={() => ctxAct((c) => setClipboard('move', c.pane))}>{tr('move_f6')}</button>
+      <button onclick={() => ctxAct((c) => renameItem(c.pane, c.entry))}>{tr('rename_f2')}</button>
       {#if ctx.pane === 'remote'}
-        <button onclick={() => ctxAct((c) => openQuickLook(c.entry, c.pane))}>Quick look</button>
-        <button onclick={() => ctxAct((c) => startEdit(c.entry))}>Edit in editor</button>
-        <button onclick={() => ctxAct((c) => openWith(c.entry))}>Open with system app</button>
-        <button onclick={() => ctxAct((c) => openPerm(c.entry))}>Permissions…</button>
+        <button onclick={() => ctxAct((c) => openQuickLook(c.entry, c.pane))}>{tr('quick_look')}</button>
+        <button onclick={() => ctxAct((c) => startEdit(c.entry))}>{tr('edit_in_editor')}</button>
+        <button onclick={() => ctxAct((c) => openWith(c.entry))}>{tr('open_with_system_app')}</button>
+        <button onclick={() => ctxAct((c) => openPerm(c.entry))}>{tr('permissions')}</button>
         {#if ctx.entry.isSymlink}
-          <button onclick={() => ctxAct((c) => showLinkTarget(c.entry))}>Show target</button>
+          <button onclick={() => ctxAct((c) => showLinkTarget(c.entry))}>{tr('show_target')}</button>
         {/if}
       {/if}
-      <button class="danger" onclick={() => ctxAct((c) => deleteItems(c.pane, [c.entry]))}>Delete</button>
+      <button class="danger" onclick={() => ctxAct((c) => deleteItems(c.pane, [c.entry]))}>{tr('delete')}</button>
       {#if tab[ctx.pane].sel.length >= 2}
         <button onclick={() => ctxAct((c) => openBulkRename(c.pane))}>Bulk rename… ({tab[ctx.pane].sel.length})</button>
       {/if}
     {/if}
-    <button onclick={() => ctxAct((c) => mkdir(c.pane))}>New folder… (F7)</button>
+    <button onclick={() => ctxAct((c) => mkdir(c.pane))}>{tr('new_folder_f7')}</button>
     {#if ctx.pane === 'remote' && !ctx.entry}
-      <button onclick={() => ctxAct(() => openSymDlg())}>New symlink…</button>
+      <button onclick={() => ctxAct(() => openSymDlg())}>{tr('new_symlink')}</button>
     {/if}
-    <button disabled={!clipboard} onclick={() => ctxAct((c) => paste(c.pane))}>Paste (Ctrl+V)</button>
-    <button onclick={() => ctxAct((c) => { const p = c.pane === 'local' ? tab.local : tab.remote; p.sel = view(p).map((x) => x.path); })}>Select all (Ctrl+A)</button>
-    <button onclick={() => ctxAct(() => refreshAll())}>Refresh</button>
+    <button disabled={!clipboard} onclick={() => ctxAct((c) => paste(c.pane))}>{tr('paste_ctrl_v')}</button>
+    <button onclick={() => ctxAct((c) => { const p = c.pane === 'local' ? tab.local : tab.remote; p.sel = view(p).map((x) => x.path); })}>{tr('select_all_ctrl_a')}</button>
+    <button onclick={() => ctxAct(() => refreshAll())}>{tr('refresh')}</button>
   </div>
 {/if}
 
@@ -2128,13 +2132,13 @@
         <div class="modal qlmodal" onclick={(e) => e.stopPropagation()}>
           <div class="queue-head">
             Quick look — {ql.path}
-            {#if ql.dto && ql.dto.truncated}<span class="count">truncated</span>{/if}
+            {#if ql.dto && ql.dto.truncated}<span class="count">{tr('truncated')}</span>{/if}
             <span class="spacer"></span>
             <button class="tbtn" onclick={() => (ql = null)}>✕</button>
           </div>
           <div class="qlbody">
             {#if ql.busy}
-              <div class="row empty">Loading…</div>
+              <div class="row empty">{tr('loading')}</div>
             {:else if ql.err}
               <div class="row empty">{ql.err}</div>
             {:else if ql.dto.kind === 'text'}
@@ -2176,8 +2180,8 @@
       </div>
       <div class="modal-actions">
         {#if editing.error}
-          <button onclick={() => startEdit({ path: editing.path })} disabled={editing.busy}>Re-download &amp; retry</button>
-          <button onclick={() => (editing = null)} disabled={editing.busy}>Close</button>
+          <button onclick={() => startEdit({ path: editing.path })} disabled={editing.busy}>{tr('re_download_amp_retry')}</button>
+          <button onclick={() => (editing = null)} disabled={editing.busy}>{tr('close')}</button>
         {:else}
           <button onclick={discardOrArm} disabled={editing.busy}>
             {editing.dirty && !editing.armDiscard ? 'Discard edits?' : 'Discard'}
@@ -2194,70 +2198,64 @@
 {#if settingsOpen && settings}
   <div class="modal-backdrop" onclick={() => (settingsOpen = false)}>
     <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h2>Settings</h2>
-      <label>Editor command (overrides $EDITOR)
-        <input type="text" bind:value={settings.editor} placeholder="code --wait" />
+      <h2>{tr('settings')}</h2>
+      <label>{tr('language')}<select bind:value={settings.language} onchange={() => (locale = settings.language || 'en')}>
+          <option value="en">{tr('english')}</option>
+          <option value="de">{tr('deutsch')}</option>
+        </select>
       </label>
-      <label>Speed limit (KB/s — empty = off)
-        <input type="number" bind:value={settings.speedLimitKbps} placeholder="unlimited" />
+      <label>{tr('editor_command_overrides_editor')}<input type="text" bind:value={settings.editor} placeholder="code --wait" />
       </label>
-      <label>Default proxy (pre-fills new connections)
-        <input type="text" bind:value={settings.defaultProxy} placeholder="socks5://127.0.0.1:1080" />
+      <label>{tr('speed_limit_kb_s_empty_off')}<input type="number" bind:value={settings.speedLimitKbps} placeholder={tr('unlimited')} />
       </label>
-      <label>File masks (include;exclude — e.g. <code>*.log;!.git*</code>)
-        <input type="text" bind:value={settings.masks} placeholder="*.log;!.git* — empty = show all" />
+      <label>{tr('default_proxy_pre_fills_new_connections')}<input type="text" bind:value={settings.defaultProxy} placeholder="socks5://127.0.0.1:1080" />
       </label>
-      <label class="chkline">
-        <input type="checkbox" bind:checked={settings.verifyDefault} />
-        Verify transfers by SHA-256 by default
+      <label>{tr('file_masks_include_exclude_e_g')}<code>{tr('log_git')}</code>)
+        <input type="text" bind:value={settings.masks} placeholder={tr('log_git_empty_show_all')} />
       </label>
       <label class="chkline">
-        <input type="checkbox" bind:checked={settings.backupBeforeEdit} />
-        Back up files before overwriting (edit + sync) as <code>.bak-YYYYMMDDHHMMSS</code>
-      </label>
-<label class="chkline"><input type="checkbox" bind:checked={settings.notifyOnComplete} /> Notify when a transfer completes</label>
+        <input type="checkbox" bind:checked={settings.verifyDefault} />{tr('verify_transfers_by_sha_256_by_default')}</label>
       <label class="chkline">
-        <input type="checkbox" bind:checked={settings.showSyncBtn} />
-        Show the Synchronize… button
+        <input type="checkbox" bind:checked={settings.backupBeforeEdit} />{tr('back_up_files_before_overwriting_edit_sync_as')}<code>.bak-YYYYMMDDHHMMSS</code>
       </label>
+<label class="chkline"><input type="checkbox" bind:checked={settings.notifyOnComplete} />{tr('notify_when_a_transfer_completes')}</label>
       <label class="chkline">
-        <input type="checkbox" bind:checked={settings.showStatusBar} />
-        Show the status bar
-      </label>
-      <label>Accent color
-        <span class="accent-row">
+        <input type="checkbox" bind:checked={settings.showSyncBtn} />{tr('show_the_synchronize_button')}</label>
+      <label class="chkline">
+        <input type="checkbox" bind:checked={settings.showStatusBar} />{tr('show_the_status_bar')}</label>
+      <label>{tr('accent_color')}<span class="accent-row">
           <input type="color" bind:value={accentPick} onchange={() => applyAccent(accentPick)} />
           {#each ACCENT_PRESETS as c}
             <button class="swatch" style:background={c} title={c} onclick={() => { accentPick = c; applyAccent(c); }}></button>
           {/each}
-          <button onclick={() => { accentPick = '#0a84ff'; applyAccent(null); }}>Default</button>
+          <button onclick={() => { accentPick = '#0a84ff'; applyAccent(null); }}>{tr('default')}</button>
         </span>
       </label>
       <div class="km-box">
-        <h3>Keyboard shortcuts <span class="km-hint">— Record, then press the new keys (Esc cancels)</span></h3>
+        <h3>{tr('keyboard_shortcuts')}<span class="km-hint">{tr('record_then_press_the_new_keys_esc_cancels')}</span></h3>
         {#each KEY_ACTIONS as a}
           <div class="km-row">
-            <span class="km-label">{a.label}</span>
+            <span class="km-label">{tr('km_' + a.id)}</span>
             <code class="km-accel">{recordingAction === a.id ? 'press keys…' : effectiveAccel(a.id)}</code>
             {#if recordingAction === a.id}
-              <button class="km-rec on" onclick={() => (recordingAction = null)}>Cancel</button>
+              <button class="km-rec on" onclick={() => (recordingAction = null)}>{tr('cancel')}</button>
             {:else}
-              <button class="km-rec" onclick={() => startRecording(a.id)}>Record</button>
+              <button class="km-rec" onclick={() => startRecording(a.id)}>{tr('record')}</button>
             {/if}
             {#if settings.keymap && settings.keymap[a.id]}
-              <button onclick={() => resetKey(a.id)}>Reset</button>
+              <button onclick={() => resetKey(a.id)}>{tr('reset')}</button>
             {/if}
           </div>
         {/each}
       </div>
       {#if settingsErr}<p class="modal-p">{settingsErr}</p>{/if}
       <div class="modal-p">
-        <button onclick={checkUpdates}>Check for updates</button>
+        <button onclick={checkUpdates}>{tr('check_for_updates')}</button>
         {updateStatus ? ` — ${updateStatus}` : ''}
       </div>
       <div class="modal-actions">
-        <button onclick={() => (settingsOpen = false)}>Cancel</button>
-        <button class="primary" onclick={saveSettings}>Save</button>
+        <button onclick={() => (settingsOpen = false)}>{tr('cancel')}</button>
+        <button class="primary" onclick={saveSettings}>{tr('save_2')}</button>
       </div>
     </div>
   </div>
@@ -2266,16 +2264,12 @@
 {#if hostKeyPrompt}
   <div class="modal-backdrop">
     <div class="modal">
-      <h2>Unknown host key</h2>
-      <p class="modal-p">
-        The server <b>{hostKeyPrompt.host}</b> is not in your trusted keys. This is the first
-        time Skiff has connected to it — verify the fingerprint matches what the server
-        operator expects, then trust it.
-      </p>
+      <h2>{tr('unknown_host_key')}</h2>
+      <p class="modal-p">{tr('the_server')}<b>{hostKeyPrompt.host}</b>{tr('is_not_in_your_trusted_keys_this_is_the_first_time_skiff_has_connected_to_it_verify_the_fingerprint_matches_what_the_server_operator_expects_then_trust_it')}</p>
       <code class="fp">SHA256:{hostKeyPrompt.fp.split(':').pop() || hostKeyPrompt.fp}</code>
       <div class="modal-actions">
-        <button onclick={() => (hostKeyPrompt = null)}>Cancel</button>
-        <button class="primary" onclick={trustAndRetry}>Trust and connect</button>
+        <button onclick={() => (hostKeyPrompt = null)}>{tr('cancel')}</button>
+        <button class="primary" onclick={trustAndRetry}>{tr('trust_and_connect')}</button>
       </div>
     </div>
   </div>
@@ -2290,14 +2284,14 @@
         <button class="tbtn" onclick={() => (syncOpen = false)}>✕</button>
       </div>
       <div class="syncmodes">
-        <label><input type="radio" bind:group={syncMode} value="mirrorLeftToRight" onchange={runSyncPlan} /> Mirror left → right</label>
-        <label><input type="radio" bind:group={syncMode} value="mirrorRightToLeft" onchange={runSyncPlan} /> Mirror right → left</label>
-        <label><input type="radio" bind:group={syncMode} value="twoWayUpdate" onchange={runSyncPlan} /> Two-way update (never deletes)</label>
+        <label><input type="radio" bind:group={syncMode} value="mirrorLeftToRight" onchange={runSyncPlan} />{tr('mirror_left_right')}</label>
+        <label><input type="radio" bind:group={syncMode} value="mirrorRightToLeft" onchange={runSyncPlan} />{tr('mirror_right_left')}</label>
+        <label><input type="radio" bind:group={syncMode} value="twoWayUpdate" onchange={runSyncPlan} />{tr('two_way_update_never_deletes')}</label>
       </div>
       {#if syncPlan}
         <div class="syncsum">
           {syncPlan.copies.length} cop{syncPlan.copies.length === 1 ? 'y' : 'ies'} · {syncPlan.deletes.length} delete{syncPlan.deletes.length === 1 ? '' : 's'}
-          {#if syncPlan.deletes.length}<span class="syncwarn">⚠ deletes are permanent</span>{/if}
+          {#if syncPlan.deletes.length}<span class="syncwarn">{tr('deletes_are_permanent')}</span>{/if}
         </div>
         <div class="synclist">
           {#each syncPlan.copies.slice(0, 60) as c (c.rel + c.from)}
@@ -2307,17 +2301,17 @@
             <div class="syncrow del">✕ {d.side === 'left' ? 'local' : 'remote'}: {d.rel}{d.isDir ? '/' : ''}</div>
           {/each}
           {#if syncPlan.copies.length + syncPlan.deletes.length > 120}
-            <div class="count">… list truncated</div>
+            <div class="count">{tr('list_truncated')}</div>
           {/if}
           {#if !syncPlan.copies.length && !syncPlan.deletes.length}
-            <div class="count">Folders already match — nothing to do.</div>
+            <div class="count">{tr('folders_already_match_nothing_to_do')}</div>
           {/if}
         </div>
       {:else}
-        <div class="count">Planning…</div>
+        <div class="count">{tr('planning')}</div>
       {/if}
       <div class="modal-actions">
-        <button onclick={() => (syncOpen = false)}>Cancel</button>
+        <button onclick={() => (syncOpen = false)}>{tr('cancel')}</button>
         <button
           class="primary"
           disabled={!syncPlan || syncBusy || syncPlan.copies.length + syncPlan.deletes.length === 0}
@@ -2333,7 +2327,7 @@
 {#if conflict}
   <div class="modal-backdrop">
     <div class="modal">
-      <h2>Files already exist</h2>
+      <h2>{tr('files_already_exist')}</h2>
       <p class="modal-p">{conflict.files.length} file(s) at the destination would be replaced:</p>
       <ul class="conflict-list">
         {#each conflict.files.slice(0, 12) as f}
@@ -2344,9 +2338,9 @@
         {/if}
       </ul>
       <div class="modal-actions">
-        <button onclick={() => { const r = conflict.resolve; conflict = null; r('cancel'); }}>Cancel transfer</button>
-        <button onclick={() => { const r = conflict.resolve; conflict = null; r('skip'); }}>Skip these</button>
-        <button class="primary" onclick={() => { const r = conflict.resolve; conflict = null; r('overwrite'); }}>Overwrite all</button>
+        <button onclick={() => { const r = conflict.resolve; conflict = null; r('cancel'); }}>{tr('cancel_transfer')}</button>
+        <button onclick={() => { const r = conflict.resolve; conflict = null; r('skip'); }}>{tr('skip_these')}</button>
+        <button class="primary" onclick={() => { const r = conflict.resolve; conflict = null; r('overwrite'); }}>{tr('overwrite_all')}</button>
       </div>
     </div>
   </div>
@@ -2355,15 +2349,13 @@
 {#if cmpApply}
   <div class="modal-backdrop">
     <div class="modal">
-      <h2>Make left like right?</h2>
-      <p class="modal-p">
-        Copy <b>{cmpApply.copy}</b> item(s) from {tab.label} to the local pane
+      <h2>{tr('make_left_like_right_2')}</h2>
+      <p class="modal-p">{tr('copy')}<b>{cmpApply.copy}</b> item(s) from {tab.label} to the local pane
         (folders expand recursively, existing files are overwritten) and
-        delete <b>{cmpApply.del}</b> left-only item(s). This cannot be undone.
-      </p>
+        delete <b>{cmpApply.del}</b>{tr('left_only_item_s_this_cannot_be_undone')}</p>
       <div class="modal-actions">
-        <button onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(false); }}>Cancel</button>
-        <button class="primary" onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(true); }}>Apply</button>
+        <button onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(false); }}>{tr('cancel')}</button>
+        <button class="primary" onclick={() => { const r = cmpApply.resolve; cmpApply = null; r(true); }}>{tr('apply')}</button>
       </div>
     </div>
   </div>
@@ -2394,13 +2386,13 @@
       <div class="permoct">0o{perm.bits.toString(8).padStart(3, '0')} · {modeToSym(perm.bits, perm.items[0]?.isDir)}</div>
       {#if active?.protocol === 'sftp'}
         <div class="permown">
-          <label>UID <input type="number" min="0" bind:value={perm.uid} placeholder="—" /></label>
-          <label>GID <input type="number" min="0" bind:value={perm.gid} placeholder="—" /></label>
-          <span class="permhint">blank = unchanged</span>
+          <label>{tr('uid')}<input type="number" min="0" bind:value={perm.uid} placeholder="—" /></label>
+          <label>{tr('gid')}<input type="number" min="0" bind:value={perm.gid} placeholder="—" /></label>
+          <span class="permhint">{tr('blank_unchanged')}</span>
         </div>
       {/if}
       <div class="modal-actions">
-        <button onclick={() => (perm = null)}>Cancel</button>
+        <button onclick={() => (perm = null)}>{tr('cancel')}</button>
         <button class="primary" disabled={perm.busy} onclick={applyPerm}>{perm.busy ? 'Applying…' : 'Apply'}</button>
       </div>
     </div>
@@ -2410,15 +2402,15 @@
 {#if symLnk}
   <div class="modal-backdrop">
     <div class="modal">
-      <h2>New symlink</h2>
-      <p class="modal-p">Created in <b>{tab.remote.path || '.'}</b>:</p>
+      <h2>{tr('new_symlink_2')}</h2>
+      <p class="modal-p">{tr('created_in')}<b>{tab.remote.path || '.'}</b>:</p>
       <div class="symlnk-form">
-        <label>Link name <input type="text" bind:value={symLnk.name} placeholder="latest" /></label>
-        <label>Target <input type="text" bind:value={symLnk.target} placeholder="backup/nas-2026-12-05.tar.gz" /></label>
+        <label>{tr('link_name')}<input type="text" bind:value={symLnk.name} placeholder="latest" /></label>
+        <label>{tr('target')}<input type="text" bind:value={symLnk.target} placeholder="backup/nas-2026-12-05.tar.gz" /></label>
       </div>
       <div class="modal-actions">
-        <button onclick={() => (symLnk = null)}>Cancel</button>
-        <button class="primary" disabled={symLnk.busy || !symLnk.name.trim() || !symLnk.target.trim()} onclick={createSymlink}>Create</button>
+        <button onclick={() => (symLnk = null)}>{tr('cancel')}</button>
+        <button class="primary" disabled={symLnk.busy || !symLnk.name.trim() || !symLnk.target.trim()} onclick={createSymlink}>{tr('create')}</button>
       </div>
     </div>
   </div>
@@ -2427,11 +2419,11 @@
 {#if linkInfo}
   <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) linkInfo = null; }}>
     <div class="modal">
-      <h2>Symlink target</h2>
-      <p class="modal-p"><b>{linkInfo.name}</b> points to:</p>
+      <h2>{tr('symlink_target')}</h2>
+      <p class="modal-p"><b>{linkInfo.name}</b>{tr('points_to')}</p>
       <code class="fp">{linkInfo.target}</code>
       <div class="modal-actions">
-        <button class="primary" onclick={() => (linkInfo = null)}>Close</button>
+        <button class="primary" onclick={() => (linkInfo = null)}>{tr('close')}</button>
       </div>
     </div>
   </div>
@@ -2442,24 +2434,24 @@
     <div class="modal bulk">
       <h2>Bulk rename — {bulkRen.side === 'local' ? 'Local' : tab.label} ({tab[bulkRen.side].sel.length} selected)</h2>
       <div class="brmodes">
-        <button class:on={bulkRen.mode === 'regex'} onclick={() => (bulkRen.mode = 'regex')}>Find &amp; replace</button>
-        <button class:on={bulkRen.mode === 'number'} onclick={() => (bulkRen.mode = 'number')}>Numbering</button>
+        <button class:on={bulkRen.mode === 'regex'} onclick={() => (bulkRen.mode = 'regex')}>{tr('find_amp_replace')}</button>
+        <button class:on={bulkRen.mode === 'number'} onclick={() => (bulkRen.mode = 'number')}>{tr('numbering')}</button>
       </div>
       {#if bulkRen.mode === 'regex'}
         <div class="brform">
-          <label>Regex <input type="text" bind:value={bulkRen.pattern} placeholder="\.bin$" /></label>
-          <label>Replace with <input type="text" bind:value={bulkRen.replace} placeholder=".bak" /></label>
-          <label class="brcheck"><input type="checkbox" bind:checked={bulkRen.ci} /> case-insensitive</label>
+          <label>{tr('regex')}<input type="text" bind:value={bulkRen.pattern} placeholder="\.bin$" /></label>
+          <label>{tr('replace_with')}<input type="text" bind:value={bulkRen.replace} placeholder=".bak" /></label>
+          <label class="brcheck"><input type="checkbox" bind:checked={bulkRen.ci} />{tr('case_insensitive')}</label>
         </div>
       {:else}
         <div class="brform">
-          <label>Prefix <input type="text" bind:value={bulkRen.prefix} placeholder="IMG_" /></label>
+          <label>{tr('prefix')}<input type="text" bind:value={bulkRen.prefix} placeholder="IMG_" /></label>
           <div class="brrow3">
-            <label>Start <input type="number" bind:value={bulkRen.start} /></label>
-            <label>Pad <input type="number" min="1" max="9" bind:value={bulkRen.pad} /></label>
-            <label>Suffix <input type="text" bind:value={bulkRen.suffix} placeholder="_v2" /></label>
+            <label>{tr('start')}<input type="number" bind:value={bulkRen.start} /></label>
+            <label>{tr('pad')}<input type="number" min="1" max="9" bind:value={bulkRen.pad} /></label>
+            <label>{tr('suffix')}<input type="text" bind:value={bulkRen.suffix} placeholder="_v2" /></label>
           </div>
-          <span class="permhint">Extensions are kept; numbers follow the current sort order.</span>
+          <span class="permhint">{tr('extensions_are_kept_numbers_follow_the_current_sort_order')}</span>
         </div>
       {/if}
       <div class="brpreview">
@@ -2473,7 +2465,7 @@
         {/each}
       </div>
       <div class="modal-actions">
-        <button onclick={() => (bulkRen = null)}>Cancel</button>
+        <button onclick={() => (bulkRen = null)}>{tr('cancel')}</button>
         <button class="primary" disabled={bulkRen.busy} onclick={applyBulkRename}>
           Apply ({bulkRows.filter((r) => !r.problem && r.next !== r.old).length})
         </button>
@@ -2485,74 +2477,62 @@
 {#if connectOpen}
   <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) connectOpen = false; }}>
     <div class="modal">
-      <h2>New connection</h2>
-      <label>Protocol
-        <select bind:value={form.protocol}>
-          <option value="sftp">SFTP (SSH)</option>
-          <option value="ftp">FTP</option>
-          <option value="webdav">WebDAV</option>
-          <option value="smb">SMB2/3 (Windows, Samba)</option>
+      <h2>{tr('new_connection_2')}</h2>
+      <label>{tr('protocol')}<select bind:value={form.protocol}>
+          <option value="sftp">{tr('sftp_ssh')}</option>
+          <option value="ftp">{tr('ftp')}</option>
+          <option value="webdav">{tr('webdav')}</option>
+          <option value="smb">{tr('smb2_3_windows_samba')}</option>
         </select>
       </label>
-      <label>Label (optional)
-        <input type="text" bind:value={form.label} placeholder="my-nas" />
+      <label>{tr('label_optional')}<input type="text" bind:value={form.label} placeholder="my-nas" />
       </label>
-<label>Group (optional)
-  <input type="text" bind:value={form.group} placeholder="e.g. Home, Work — groups the sidebar" />
+<label>{tr('group_optional')}<input type="text" bind:value={form.group} placeholder={tr('e_g_home_work_groups_the_sidebar')} />
 </label>
 {#if form.protocol === 'sftp'}
-<label class="chkline"><input type="checkbox" bind:checked={form.useAgent} /> Use ssh-agent (Windows: Pageant)</label>
+<label class="chkline"><input type="checkbox" bind:checked={form.useAgent} />{tr('use_ssh_agent_windows_pageant')}</label>
 {/if}
 {#if form.protocol === 'ftp'}
-<label>FTP character set
-  <select bind:value={form.ftpEncoding}>
-    <option value="">UTF-8 (default)</option>
-    <option value="latin-1">Latin-1 (ISO-8859-1)</option>
-    <option value="windows-1252">Windows-1252</option>
-    <option value="windows-1250">Windows-1250</option>
-    <option value="shift_jis">Shift-JIS</option>
-    <option value="gbk">GBK</option>
+<label>{tr('ftp_character_set')}<select bind:value={form.ftpEncoding}>
+    <option value="">{tr('utf_8_default')}</option>
+    <option value="latin-1">{tr('latin_1_iso_8859_1')}</option>
+    <option value="windows-1252">{tr('windows_1252')}</option>
+    <option value="windows-1250">{tr('windows_1250')}</option>
+    <option value="shift_jis">{tr('shift_jis')}</option>
+    <option value="gbk">{tr('gbk')}</option>
   </select>
 </label>
 {/if}
-      <label>Host
-        <input type="text" bind:value={form.host} placeholder="192.168.1.10" />
+      <label>{tr('host')}<input type="text" bind:value={form.host} placeholder="192.168.1.10" />
       </label>
       <label>Port (optional — {form.protocol === 'sftp' ? '22' : form.protocol === 'ftp' ? '21' : form.protocol === 'webdav' ? '80' : '445'} by default)
         <input type="text" bind:value={form.port} />
       </label>
-      <label>User
-        <input type="text" bind:value={form.user} placeholder="anonymous" />
-        <label>Proxy (sftp/webdav only)</label>
+      <label>{tr('user')}<input type="text" bind:value={form.user} placeholder={tr('anonymous')} />
+        <label>{tr('proxy_sftp_webdav_only')}</label>
         <input type="text" bind:value={form.proxy} placeholder="socks5://127.0.0.1:1080" />
       </label>
-      <label>Password (FTP anonymous: leave empty)</label>
+      <label>{tr('password_ftp_anonymous_leave_empty')}</label>
       <input type="password" bind:value={form.password} />
-      <label>SSH key path (SFTP, optional)
-        <input type="text" bind:value={form.keyPath} placeholder="~/.ssh/id_ed25519" />
+      <label>{tr('ssh_key_path_sftp_optional')}<input type="text" bind:value={form.keyPath} placeholder="~/.ssh/id_ed25519" />
       </label>
       {#if form.protocol === 'ftp' || form.protocol === 'ftps'}
-        <label class="actrow"><input type="checkbox" bind:checked={form.active} /> Active mode — the server connects back to us for data transfers</label>
+        <label class="actrow"><input type="checkbox" bind:checked={form.active} />{tr('active_mode_the_server_connects_back_to_us_for_data_transfers')}</label>
       {/if}
-      <label>Start directory (remote, optional)
-        <input type="text" bind:value={form.startDir} placeholder="/var/www" />
+      <label>{tr('start_directory_remote_optional')}<input type="text" bind:value={form.startDir} placeholder="/var/www" />
       </label>
-<label>File masks (this session)
-  <input type="text" bind:value={form.mask} placeholder="*.log;!.git* — empty = global" />
+<label>{tr('file_masks_this_session')}<input type="text" bind:value={form.mask} placeholder={tr('log_git_empty_global')} />
 </label>
-      <label>Local folder (optional)
-        <input type="text" bind:value={form.localDir} placeholder="~/Downloads" />
+      <label>{tr('local_folder_optional')}<input type="text" bind:value={form.localDir} placeholder="~/Downloads" />
       </label>
       <label class="remember">
-        <input type="checkbox" bind:checked={form.remember} />
-        Remember this connection (password goes to the OS keychain)
-      </label>
+        <input type="checkbox" bind:checked={form.remember} />{tr('remember_this_connection_password_goes_to_the_os_keychain')}</label>
       {#if connectErr}
         <div class="modal-err">{connectErr}</div>
       {/if}
       <div class="modal-actions">
-        <button onclick={() => (connectOpen = false)}>Cancel</button>
-        <button class="primary" onclick={connect} disabled={!form.host.trim() || !form.user.trim()}>Connect</button>
+        <button onclick={() => (connectOpen = false)}>{tr('cancel')}</button>
+        <button class="primary" onclick={connect} disabled={!form.host.trim() || !form.user.trim()}>{tr('connect')}</button>
       </div>
     </div>
   </div>

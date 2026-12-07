@@ -13,7 +13,7 @@ const NOW = Date.now();
 const DAY = 86400000;
 
 // M7.3: settings are stateful in mock mode so Save -> reopen round-trips.
-let mockSettings = { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true, masks: null, notifyOnComplete: true, accent: null, keymap: {}, showSyncBtn: true, showStatusBar: true };
+let mockSettings = { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true, masks: null, notifyOnComplete: true, accent: null, keymap: {}, showSyncBtn: true, showStatusBar: true, language: 'en' };
 function e(name, path, isDir, size, ageDays) {
   return {
     name,

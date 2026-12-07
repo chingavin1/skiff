@@ -1064,6 +1064,8 @@ struct Settings {
     /// M7.3: toolbar toggles.
     show_sync_btn: bool,
     show_status_bar: bool,
+    /// M7.4: UI language ("en", "de", ...). Unknown codes fall back to en.
+    language: String,
 }
 
 impl Default for Settings {
@@ -1080,6 +1082,7 @@ impl Default for Settings {
             keymap: Default::default(),
             show_sync_btn: true,
             show_status_bar: true,
+            language: "en".into(),
         }
     }
 }
