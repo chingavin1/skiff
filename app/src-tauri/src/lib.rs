@@ -62,6 +62,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, State};
 
 use skiff_core::adapters::ftp::{FtpConfig, FtpProto};
+use skiff_core::proxy::ProxyConfig;
 use skiff_core::adapters::sftp::{HostKeyMode, SftpConfig, SftpProto};
 use skiff_core::adapters::smb::{SmbConfig, SmbProto};
 use skiff_core::adapters::webdav::{WebdavConfig, WebdavProto};
@@ -148,7 +149,22 @@ fn sort_entries(mut v: Vec<Entry>) -> Vec<Entry> {
     v
 }
 
-async fn proto_of(state: &Sessions, id: &str) -> Result<Arc<dyn Proto>, String> {
+async /// Parse the optional proxy string from the connect dialog.
+fn parse_proxy(s: Option<&String>) -> Result<Option<ProxyConfig>, String> {
+    match s {
+        None => Ok(None),
+        Some(t) => {
+            let t = t.trim();
+            if t.is_empty() {
+                Ok(None)
+            } else {
+                ProxyConfig::parse(t).map(Some).map_err(|e| format!("proxy: {e}"))
+            }
+        }
+    }
+}
+
+fn proto_of(state: &Sessions, id: &str) -> Result<Arc<dyn Proto>, String> {
     state
         .0
         .lock()
@@ -953,7 +969,7 @@ async fn connect_with(
             let captured = Arc::new(Mutex::new(None));
             let expected = read_host_key(&app, &config.host, port);
             let cfg = SftpConfig {
-            proxy: None,
+            proxy: parse_proxy(config.proxy.as_ref())?,
                 host: config.host.clone(),
                 port,
                 user: config.user.clone(),
@@ -1008,7 +1024,7 @@ async fn connect_with(
                 _ => base,
             };
             let cfg = WebdavConfig {
-            proxy: None,
+            proxy: parse_proxy(config.proxy.as_ref())?,
                 url,
                 user: config.user.clone(),
                 password: secret.unwrap_or_default(),

@@ -8,7 +8,7 @@
   let sessions = $state([]); // full SavedSession records from the backend
   let connectOpen = $state(false);
   let connectErr = $state('');
-  let form = $state({ protocol: 'sftp', label: '', host: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false });
+  let form = $state({ protocol: 'sftp', label: '', host: '' proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
   let homeDir = $state('');
@@ -464,6 +464,7 @@
           startDir: form.startDir.trim() || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
+          proxy: form.proxy?.trim() || null,
         },
         remember: form.remember,
       });
@@ -504,6 +505,7 @@
           startDir: form.startDir.trim() || null,
           localDir: form.localDir.trim() || null,
           active: form.active,
+          proxy: form.proxy?.trim() || null,
         },
         remember: form.remember,
       });
@@ -1884,6 +1886,8 @@
       </label>
       <label>User
         <input type="text" bind:value={form.user} placeholder="anonymous" />
+        <label>Proxy (sftp/webdav only)</label>
+        <input type="text" bind:value={form.proxy} placeholder="socks5://127.0.0.1:1080" />
       </label>
       <label>Password (FTP anonymous: leave empty)</label>
       <input type="password" bind:value={form.password} />
