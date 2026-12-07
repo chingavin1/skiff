@@ -78,6 +78,10 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
 - **Verify**: toggle SHA-256 verification — after a transfer completes,
   Skiff re-reads the remote side and compares size + hash; mismatches
   fail the transfer loudly.
+- **Queue persistence**: unfinished transfers are saved automatically
+  and offered back on the next launch ("N unfinished transfers —
+  Resume / Discard"). Downloads resume where the server allows;
+  uploads restart.
 - **Auto-reconnect**: if the connection drops mid-transfer, Skiff holds
   the item, re-dials the session (up to 6 attempts, cancel-aware
   pause) and resumes downloads from the partial file. Uploads restart

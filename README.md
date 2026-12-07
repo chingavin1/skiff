@@ -79,7 +79,9 @@ numbers, Ctrl+S, conflict-checked save, timestamped `.bak` backups
 before overwrites). Recursive **remote find** in glob or regex mode
 (regex matches name and path), progress and cancel. Global **file
 masks** (`*.log;!.git*` include/exclude) with per-session overrides
-filter listings, sync walks and find.
+filter listings, sync walks and find. Unfinished transfers survive a
+restart — Skiff offers to **resume the queue** on next launch
+(downloads resume where possible, uploads restart).
 
 ## Features at a glance
 

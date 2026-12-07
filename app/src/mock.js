@@ -249,6 +249,14 @@ export function installMock() {
           return fakeTransfer(args, 48 * 1024 * 1024, 'down');
         case 'upload':
           return fakeTransfer(args, 12 * 1024 * 1024, 'up');
+        case 'load_queue': {
+          // ?restore=1 simulates "unfinished transfers from last session"
+          if (!new URLSearchParams(window.location.search).has('restore')) return '';
+          return JSON.stringify([
+            { id: 'rq-1', kind: 'down', sessionId: 'my-nas', src: '/backup/ubuntu-24.04.iso', dst: '/home/demo/Downloads/ubuntu-24.04.iso', name: 'ubuntu-24.04.iso', total: 966367641, resume: true },
+            { id: 'rq-2', kind: 'up', sessionId: 'my-nas', src: '/home/demo/notes.txt', dst: '/www/notes.txt', name: 'notes.txt', total: 128, resume: false },
+          ]);
+        }
         default:
           // Mutations (connect, mkdir, rename, remove, cancel, …): succeed.
           return new Promise((r) => setTimeout(() => r({}), 50));

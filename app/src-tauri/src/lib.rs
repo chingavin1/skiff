@@ -30,6 +30,8 @@ pub fn run() {
         read_edit_text,
         write_edit_text,
         backup_name_cmd,
+        save_queue,
+        load_queue,
         open_with_remote,
             home_dir,
             list_local,
@@ -1065,6 +1067,35 @@ fn write_settings(app: &tauri::AppHandle, settings: &Settings) -> Result<(), Str
     let p = settings_path(app)?;
     let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
     std::fs::write(&p, text).map_err(|e| e.to_string())
+}
+
+fn queue_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("queue.json"))
+}
+
+/// M6.5: persist unfinished transfers. The frontend maps queue items to a
+/// plain JSON array (ids + paths only — never credentials); this just
+/// writes it. Small file, rewritten at most every couple of seconds.
+#[tauri::command]
+fn save_queue(app: tauri::AppHandle, data: String) -> Result<(), String> {
+    if data.len() > 1_048_576 {
+        return Err("queue payload too large (>1 MiB)".into());
+    }
+    let p = queue_path(&app)?;
+    std::fs::write(&p, data).map_err(|e| e.to_string())
+}
+
+/// M6.5: load the persisted queue ("" = nothing persisted).
+#[tauri::command]
+fn load_queue(app: tauri::AppHandle) -> Result<String, String> {
+    let p = queue_path(&app)?;
+    if !p.exists() {
+        return Ok(String::new());
+    }
+    std::fs::read_to_string(&p).map_err(|e| e.to_string())
 }
 
 /// M6.1: effective mask spec for a listing — the session's own mask wins,

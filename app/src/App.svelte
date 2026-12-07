@@ -854,6 +854,66 @@
     pump();
   }
 
+  // --- M6.5 queue persistence ---------------------------------------------
+  // Unfinished transfers (queued/running/paused) are snapshotted to
+  // queue.json every 2 s; on next start we offer to resume them.
+  // Downloads resume where the server allows, uploads restart.
+  let queueReady = $state(false);
+  let restoreOffer = $state(null); // {items: [...]} while the banner shows
+  let lastPersisted = '';
+
+  function persistQueue() {
+    if (!queueReady) return;
+    const snap = transfers
+      .filter((t) => ['queued', 'running', 'paused'].includes(t.status))
+      .map((t) => ({ id: t.id, kind: t.kind, sessionId: t.sessionId, src: t.src, dst: t.dst, name: t.name, total: t.total || 0, resume: !!t.resume }));
+    const json = JSON.stringify(snap);
+    if (json === lastPersisted) return;
+    lastPersisted = json;
+    invoke('save_queue', { data: json }).catch(() => { lastPersisted = ''; });
+  }
+
+  $effect(() => {
+    const iv = setInterval(persistQueue, 2000);
+    return () => clearInterval(iv);
+  });
+
+  async function checkRestorableQueue() {
+    try {
+      const raw = await invoke('load_queue');
+      if (raw && raw.trim()) {
+        const items = JSON.parse(raw);
+        if (Array.isArray(items) && items.length) restoreOffer = { items };
+      }
+    } catch {
+      // unreadable/corrupt file — reset it so we never prompt again
+      try { await invoke('save_queue', { data: '[]' }); } catch { /* ignore */ }
+    } finally {
+      queueReady = true;
+    }
+  }
+  $effect(() => { checkRestorableQueue(); });
+
+  async function acceptRestore() {
+    const items = restoreOffer ? restoreOffer.items : [];
+    restoreOffer = null;
+    lastPersisted = '[]';
+    try { await invoke('save_queue', { data: '[]' }); } catch { /* ignore */ }
+    const rebuilt = items.map((it) => ({
+      id: it.id, kind: it.kind, sessionId: it.sessionId, src: it.src, dst: it.dst,
+      name: it.name, total: it.total || 0, pct: 0, bytes: 0, speed: 0,
+      status: 'queued', resume: it.kind === 'down' ? true : !!it.resume,
+      dirLabel: it.kind === 'up' ? 'up' : it.kind === 'down' ? 'down' : 'copy',
+      after: null,
+    }));
+    if (rebuilt.length) enqueue(rebuilt);
+  }
+
+  async function dismissRestore() {
+    restoreOffer = null;
+    try { await invoke('save_queue', { data: '[]' }); } catch { /* ignore */ }
+  }
+
   function pump() {
     while (running < poolLimit) {
       const item = transfers.find((t) => t.status === 'queued');
@@ -1670,6 +1730,14 @@
             </label>
             <button class="tbtn" title="Remove finished transfers" onclick={clearFinished}>Clear finished</button>
           </div>
+          {#if restoreOffer}
+            <div class="qrow">
+              <span class="qname" title="Unfinished transfers from your last session">⟲ {restoreOffer.items.length} unfinished transfer{restoreOffer.items.length === 1 ? '' : 's'} — downloads resume where possible, uploads restart</span>
+              <span class="spacer"></span>
+              <button class="tbtn" onclick={acceptRestore}>Resume</button>
+              <button class="tbtn" onclick={dismissRestore}>Discard</button>
+            </div>
+          {/if}
           {#each transfers as t (t.id)}
             <div class="qrow">
               <span class="qname" title={t.src}>{t.dirLabel === 'up' ? '↑' : t.dirLabel === 'down' ? '↓' : '⇄'} {t.name}</span>

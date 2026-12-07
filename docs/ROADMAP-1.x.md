@@ -112,8 +112,21 @@ applied in list + walk + find.
 - **6.4 Session organization** — sidebar folders/groups, drag-to-
   reorder; sessions.json schema bump with `#[serde(default)]`
   migration.
-- **6.5 Queue persistence** — unfinished transfers saved to the
-  config dir; startup offers "resume N queued transfers".
+### 6.5 Queue persistence — ✅ DONE
+
+Unfinished transfers saved to the config dir; startup offers
+"resume N queued transfers".
+
+- [x] Backend `save_queue`/`load_queue` — `queue.json` in the app
+      config dir, 1 MiB cap; items are ids + paths only, never
+      credentials.
+- [x] Frontend snapshots unfinished items (queued/running/paused)
+      every 2 s, skipped when unchanged; startup restore banner with
+      Resume/Discard; downloads resume where the server allows,
+      uploads restart; a corrupt file resets itself instead of
+      prompting again.
+- Note: the 2 s snapshot interval is the worst-case loss on a hard
+      kill; restored items keep their queue ids.
 - **6.6 Stats + notifications** — speed graph in the transfers panel
   (canvas sparkline, no dep) + completion OS notification/sound
   (tauri-plugin-notification).

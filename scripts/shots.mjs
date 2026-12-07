@@ -222,5 +222,27 @@ console.log('discard2 (confirm):', await clickText('.editormodal', 'Discard'));
 await sleep(700);
 console.log('editor closed:', await page.evaluate(() => !document.querySelector('.editormodal')));
 
+// --- M6.5 queue restore banner ---
+const ru = page.url().split('?')[0] + '?mock=1&restore=1';
+await page.goto(ru);
+await sleep(900);
+console.log('restore banner:', await page.evaluate(() => {
+  const el = [...document.querySelectorAll('.qrow')].find((r) => r.textContent.includes('unfinished transfer'));
+  return el ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 95) : 'NONE';
+}));
+await shot('restore');
+console.log('resume click:', await clickText('.queue', 'Resume'));
+await sleep(900);
+console.log('restored items:', await page.evaluate(() => {
+  const rows = [...document.querySelectorAll('.qrow .qname')].map((n) => n.textContent.trim());
+  return rows.filter((t) => t.includes('ubuntu-24.04.iso') || t.includes('notes.txt')).join(' | ') || 'NONE';
+}));
+// discard path: reload with the offer again, then Discard
+await page.goto(ru.toString());
+await sleep(900);
+console.log('discard click:', await clickText('.queue', 'Discard'));
+await sleep(500);
+console.log('banner gone:', await page.evaluate(() => ![...document.querySelectorAll('.qrow')].some((r) => r.textContent.includes('unfinished transfer'))));
+
 await browser.close();
 console.log('DONE');
