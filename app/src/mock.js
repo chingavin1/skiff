@@ -193,9 +193,11 @@ export function installMock() {
       case 'plugin:updater|check_update':
         return { version: '0.2.0', note: 'mock update' };
       case 'get_settings':
-        return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null };
+        return { editor: null, speedLimitKbps: null, verifyDefault: false, defaultProxy: null, backupBeforeEdit: true };
       case 'set_settings':
         return {};
+      case 'backup_name_cmd':
+        return `${args.name}.bak-20261207120000`;
       case 'read_edit_text':
         return '# mock config\nname = skiff-demo\nport = 8080\n\n# edited in the built-in editor\nverbose = true\n';
       case 'edit_remote':

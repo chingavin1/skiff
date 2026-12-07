@@ -92,7 +92,10 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
   your buffer stays visible with a **Re-download & retry** option, so
   edits are never lost silently. **Discard** is two-click-armed when
   you have unsaved changes. Binary or non-UTF-8 files are refused with
-  a pointer to an external editor.
+  a pointer to an external editor. With **Back up files before
+  overwriting** on (the default), the previous remote copy is kept as
+  `<name>.bak-YYYYMMDDHHMMSS` — the editor and sync overwrite copies
+  both honour it, and a failed backup aborts rather than clobbering.
 
 ## Settings
 

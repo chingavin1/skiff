@@ -29,6 +29,7 @@ pub fn run() {
         finish_edit,
         read_edit_text,
         write_edit_text,
+        backup_name_cmd,
             home_dir,
             list_local,
             walk_local,
@@ -487,6 +488,17 @@ fn spawn_terminal(editor: &str, tmp: &std::path::Path) -> Result<(), String> {
 /// M5.2 built-in editor: read the edit temp copy into the UI. Capped at
 /// the 8 MiB edit limit; non-UTF-8 content is refused (use an external
 /// editor for binary / legacy-encoding files).
+/// M5.3: format a backup name for `name` at the current instant (UTC).
+/// Used by the sync executor before overwrite copies.
+#[tauri::command]
+fn backup_name_cmd(name: String) -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    skiff_core::backup::backup_name(&name, ms)
+}
+
 #[tauri::command]
 fn read_edit_text(path: String) -> Result<String, String> {
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -577,6 +589,7 @@ async fn edit_remote(
 /// copy. The temp file is always removed.
 #[tauri::command]
 async fn finish_edit(
+    app: tauri::AppHandle,
     state: State<'_, Sessions>,
     edits: State<'_, Edits>,
     id: String,
@@ -600,6 +613,26 @@ async fn finish_edit(
         return Err(
             "the remote file changed since you started editing — your edits were NOT uploaded; re-download and edit again".into(),
         );
+    }
+    // M5.3: keep a timestamped backup of the target before overwriting
+    // (setting default ON). A failed backup aborts the upload — Skiff
+    // never clobbers without a backup while the setting is on.
+    let cfg = read_settings(&app).unwrap_or_default();
+    if cfg.backup_before_edit {
+        let p = Path::new(&path);
+        let dir = p.parent().unwrap_or(Path::new(""));
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let base = p.file_name().and_then(|s| s.to_str()).unwrap_or("file");
+        let bak = dir.join(skiff_core::backup::backup_name(base, now_ms));
+        if let Err(e) = proto.rename(p, &bak).await {
+            let _ = std::fs::remove_file(&sess.tmp);
+            return Err(format!(
+                "backup rename failed ({e}) — upload aborted, nothing was overwritten"
+            ));
+        }
     }
     proto
         .upload_progress(
@@ -908,6 +941,9 @@ struct Settings {
     verify_default: bool,
     /// Pre-fill for the connect dialog's proxy field.
     default_proxy: Option<String>,
+    /// M5.3: rename a target to `<name>.bak-YYYYMMDDHHMMSS` (UTC) before
+    /// an overwrite upload (edit flow + sync copies). Default ON.
+    backup_before_edit: bool,
 }
 
 impl Default for Settings {
@@ -917,6 +953,7 @@ impl Default for Settings {
             speed_limit_kbps: None,
             verify_default: false,
             default_proxy: None,
+            backup_before_edit: true,
         }
     }
 }

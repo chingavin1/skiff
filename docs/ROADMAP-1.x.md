@@ -57,11 +57,16 @@ Non-UTF-8 / over-cap files are refused with a pointer to an external
 editor. Correctness + conflict check landed first, as planned;
 syntax highlighting and queue-integrated saves remain later polish.
 
-### 5.3 Remote-edit backups
-WinSCP-style: before any overwrite upload (edit flow AND sync mirror),
-rename the remote target to `<name>.bak-YYYYMMDDHHMMSS` when the
-setting is on (default on). Core: `backup_name()` helper + tests;
-wired into edit_remote's upload path and the sync executor.
+### 5.3 Remote-edit backups — ✅ DONE
+WinSCP-style: before any overwrite upload (edit flow AND sync copies),
+the target is renamed to `<name>.bak-YYYYMMDDHHMMSS` (UTC) when the
+setting is on (default on). Core: `core/src/backup.rs` — `backup_name()`
++ dependency-free `civil_from_days` + 4 tests (epoch, known timestamps,
+leap day, pre-epoch). Edit flow: `finish_edit` renames before upload;
+a failed backup aborts (never clobbers). Sync: the executor renames
+existing destinations via `backup_name_cmd` + the rename commands and
+skips a copy whose backup fails. Setting: `backupBeforeEdit` (default
+true) + settings-modal checkbox.
 
 ### 5.4 "Open with" external app
 Context-menu action on remote files: temp download → spawn
@@ -139,4 +144,6 @@ Nothing here needs paid certs except 7.5 macOS notarization.
   queue execution with recursive dir expansion), mock-verified end-to-end
 - 2026-12-07: **5.2 complete** — in-app editor modal (gutter, dirty-arm
   discard, conflict-safe save via the edit session), mock-verified
+- 2026-12-07: **5.3 complete** — `backup_name` core helper (4 tests),
+  edit-flow + sync wiring, `backupBeforeEdit` setting + checkbox
   (`core/src/sync.rs`, unit-tested). App wiring next.

@@ -42,6 +42,7 @@
           editor: settings.editor?.trim() || null,
           speedLimitKbps: settings.speedLimitKbps > 0 ? settings.speedLimitKbps : null,
           verifyDefault: !!settings.verifyDefault,
+          backupBeforeEdit: settings.backupBeforeEdit !== false,
           defaultProxy: settings.defaultProxy?.trim() || null,
         },
       });
@@ -1111,6 +1112,17 @@
     }
     syncBusy = true;
     try {
+      // M5.3: back up existing destinations before overwrite copies
+      // (setting default ON; lazily read settings if never opened).
+      let backupEnabled = true;
+      if (!settings) {
+        try {
+          settings = await invoke('get_settings');
+        } catch {
+          /* keep default */
+        }
+      }
+      if (settings) backupEnabled = settings.backupBeforeEdit !== false;
       // deletes first (mirror removes target-only entries), deepest-first
       let delFailed = 0;
       const dels = [...plan.deletes].sort((a, b) => b.rel.length - a.rel.length);
@@ -1139,6 +1151,23 @@
         if (!ent) {
           logLine(`sync copy skipped ${c.rel}: not in compare rows`);
           continue;
+        }
+        // M5.3: rename an existing destination aside before overwriting;
+        // a failed backup skips the copy (never clobber without backup).
+        const dstEnt = c.from === 'left' ? row?.right : row?.left;
+        if (dstEnt && backupEnabled) {
+          try {
+            const bak = await invoke('backup_name_cmd', { name: dstEnt.name });
+            const dir = dstEnt.path.slice(0, dstEnt.path.length - dstEnt.name.length);
+            if (c.from === 'left') {
+              await invoke('rename_remote', { id: t.sessionId, from: dstEnt.path, to: dir + bak });
+            } else {
+              await invoke('rename_local', { from: dstEnt.path, to: dir + bak });
+            }
+          } catch (e) {
+            logLine(`sync backup failed for ${c.rel} — copy skipped (not overwritten): ${e}`);
+            continue;
+          }
         }
         const fromSide = c.from === 'left' ? 'local' : 'remote';
         const flat = await expand(
@@ -1942,6 +1971,10 @@
       <label class="chkline">
         <input type="checkbox" bind:checked={settings.verifyDefault} />
         Verify transfers by SHA-256 by default
+      </label>
+      <label class="chkline">
+        <input type="checkbox" bind:checked={settings.backupBeforeEdit} />
+        Back up files before overwriting (edit + sync) as <code>.bak-YYYYMMDDHHMMSS</code>
       </label>
       {#if settingsErr}<p class="modal-p">{settingsErr}</p>{/if}
       <div class="modal-p">
