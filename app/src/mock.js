@@ -125,6 +125,10 @@ export function installMock() {
         case 'walk_local':
         case 'walk_remote':
           return [];
+      case 'edit_remote':
+        return '/tmp/skiff-edit-mock.txt';
+      case 'finish_edit':
+        return args.upload === false ? 'discarded' : 'uploaded';
       case 'quick_look':
         return { kind: 'text', text: 'mock preview\nline two\n', data: null, mime: null, size: 42, truncated: false, message: null };
       case 'quick_look_local':

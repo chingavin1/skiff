@@ -224,8 +224,12 @@ parity in one build; compare-view resolves a 1000-file drift in < 5 s.
    PDFs (32 MiB cap, webview blob), binary fallback with size. Escape closes;
    keyboard paging through a multi-selection is a follow-up. Local-pane
    previews use `quick_look_local` (same classification, local reads).
-4. Remote edit: temp download → $EDITOR/$VISUAL (configurable) → detect save
-   → re-upload with conflict check; "open with" external app (temp + launch).
+4. ✅ Remote edit — context "Edit in editor": temp download (8 MiB cap) →
+   $VISUAL/$EDITOR (whitespace-split; vim/notepad fallback) launched in a
+   terminal (konsole/gnome-terminal/xterm; Terminal.app via osascript;
+   cmd start on Windows) → Done/Discard dialog → conflict check (size+mtime
+   vs download time) → re-upload, temp always cleaned. "Open with" external
+   app and editor-exit auto-detection are follow-ups.
 5. Proxy support (SOCKS5/HTTP CONNECT) for FTP/SFTP/WebDAV.
 6. Auto-reconnect with session resume (re-list, re-queue interrupted items).
 7. Internal editor (stretch; only if external-editor flow feels weak).

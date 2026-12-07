@@ -87,6 +87,33 @@
     ql.busy = false;
   }
 
+  let editing = $state(null); // {path, tmp} — in-flight remote edit (M3-4)
+
+  async function startEdit(entry) {
+    try {
+      const tmp = await invoke('edit_remote', { id: tab.sessionId, path: entry.path });
+      editing = { path: entry.path, tmp };
+      status = `Editing ${entry.path} — save and close your editor, then click Done`;
+    } catch (e) {
+      status = `Edit failed: ${e}`;
+    }
+  }
+
+  async function finishEdit(upload) {
+    if (!editing) return;
+    const { path } = editing;
+    try {
+      await invoke('finish_edit', { id: tab.sessionId, path, upload });
+      editing = null;
+      status = upload ? `Edit uploaded: ${path}` : `Edit discarded: ${path}`;
+      if (upload) await loadRemote(tab.remote.path || '.', true);
+    } catch (e) {
+      // Conflicts and errors close the dialog; the status line explains.
+      editing = null;
+      status = String(e);
+    }
+  }
+
   function openQuickLook(entry, pane) {
     ql = { path: entry.path, pane, dto: null, busy: true, err: null };
     loadQuickLook();
@@ -1597,6 +1624,7 @@
       <button onclick={() => ctxAct((c) => renameItem(c.pane, c.entry))}>Rename (F2)</button>
       {#if ctx.pane === 'remote'}
         <button onclick={() => ctxAct((c) => openQuickLook(c.entry, c.pane))}>Quick look</button>
+        <button onclick={() => ctxAct((c) => startEdit(c.entry))}>Edit in editor</button>
         <button onclick={() => ctxAct((c) => openPerm(c.entry))}>Permissions…</button>
         {#if ctx.entry.isSymlink}
           <button onclick={() => ctxAct((c) => showLinkTarget(c.entry))}>Show target</button>
@@ -1644,6 +1672,25 @@
         </div>
       </div>
     {/if}
+{#if editing}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h2>Edit remote file</h2>
+      <p class="modal-p">
+        <b>{editing.path}</b> is open in your editor.<br />
+        Temp copy: <code class="fp">{editing.tmp}</code>
+      </p>
+      <p class="modal-p">Save and close the editor, then click Done to upload
+        your changes back. The upload is skipped if the remote file changed
+        in the meantime.</p>
+      <div class="modal-actions">
+        <button onclick={() => finishEdit(false)}>Discard</button>
+        <button class="primary" onclick={() => finishEdit(true)}>Done — upload</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if hostKeyPrompt}
   <div class="modal-backdrop">
     <div class="modal">

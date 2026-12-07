@@ -7,12 +7,15 @@ pub fn run() {
         .manage(Sessions::default())
         .manage(Transfers::default())
         .manage(Finds::default())
+        .manage(Edits::default())
         .invoke_handler(tauri::generate_handler![
         set_speed_limit,
         get_speed_limit,
         set_verify,
         quick_look,
         quick_look_local,
+        edit_remote,
+        finish_edit,
             home_dir,
             list_local,
             walk_local,
@@ -317,6 +320,219 @@ fn set_speed_limit(kbps: Option<u64>) -> Result<(), String> {
         .map(|k| Throttle::new(k.saturating_mul(1024)));
     *GLOBAL_LIMIT.lock().map_err(|e| e.to_string())? = throttle;
     Ok(())
+}
+
+/// An in-flight remote edit: temp file + the remote's state at download
+/// time, used for the conflict check when the edit is finished.
+#[derive(Debug, Clone)]
+struct EditSession {
+    tmp: std::path::PathBuf,
+    size: u64,
+    mtime_ms: i64,
+}
+
+#[derive(Default)]
+struct Edits(std::sync::Mutex<HashMap<String, EditSession>>);
+
+fn entry_mtime_ms(e: &Entry) -> i64 {
+    e.modified
+        .map(|t| {
+            t.duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
+}
+
+/// Launch `editor <file>` in a terminal emulator (M3-4 remote editing).
+/// Tries the common emulators per platform; the editor comes from
+/// $VISUAL/$EDITOR (whitespace-split, so "code --wait" works).
+fn spawn_terminal(editor: &str, tmp: &std::path::Path) -> Result<(), String> {
+    let file = tmp.to_string_lossy().to_string();
+    let mut parts = editor.split_whitespace();
+    let prog = parts.next().ok_or("empty editor command")?;
+    let ed_args: Vec<String> = parts.map(|s| s.to_string()).collect();
+
+    #[cfg(target_os = "linux")]
+    {
+        let attempts: [(&str, Vec<String>); 4] = [
+            ("konsole", {
+                let mut v = vec!["-e".to_string(), prog.to_string()];
+                v.extend(ed_args.iter().cloned());
+                v.push(file.clone());
+                v
+            }),
+            ("gnome-terminal", {
+                let mut v = vec!["--".to_string(), prog.to_string()];
+                v.extend(ed_args.iter().cloned());
+                v.push(file.clone());
+                v
+            }),
+            ("xterm", {
+                let mut v = vec!["-e".to_string(), prog.to_string()];
+                v.extend(ed_args.iter().cloned());
+                v.push(file.clone());
+                v
+            }),
+            ("x-terminal-emulator", {
+                let mut v = vec!["-e".to_string(), prog.to_string()];
+                v.extend(ed_args.iter().cloned());
+                v.push(file.clone());
+                v
+            }),
+        ];
+        for (term, args) in attempts {
+            let mut cmd = std::process::Command::new(term);
+            cmd.args(&args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            if cmd.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("no terminal emulator found (tried konsole, gnome-terminal, xterm, x-terminal-emulator)".into())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmdstr = format!("{prog}");
+        for a in &ed_args {
+            cmdstr.push(' ');
+            cmdstr.push_str(a);
+        }
+        cmdstr.push(' ');
+        cmdstr.push_str(&file.replace('"', "\\\""));
+        let script = format!("tell application \"Terminal\" to do script \"{cmdstr}\"");
+        std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .spawn()
+            .map_err(|e| format!("osascript: {e}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmdstr = prog.to_string();
+        for a in &ed_args {
+            cmdstr.push(' ');
+            cmdstr.push_str(a);
+        }
+        cmdstr.push(' ');
+        cmdstr.push_str(&file);
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &cmdstr])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
+/// Download a remote file to a temp copy and open it in $EDITOR/$VISUAL
+/// (M3-4). The remote's size+mtime are recorded for the conflict check in
+/// `finish_edit`. 8 MiB cap — this is for configs and small text.
+#[tauri::command]
+async fn edit_remote(
+    state: State<'_, Sessions>,
+    edits: State<'_, Edits>,
+    id: String,
+    path: String,
+) -> Result<String, String> {
+    let proto = proto_of(&state, &id).await?;
+    let p = Path::new(&path);
+    let entry = proto.stat(p).await.map_err(|e| e.to_string())?;
+    if entry.is_dir {
+        return Err("cannot edit a directory".into());
+    }
+    if entry.size > 8 * 1024 * 1024 {
+        return Err(format!(
+            "file is {} bytes — over the 8 MiB edit cap",
+            entry.size
+        ));
+    }
+    let ext = path.rsplit('.').next().unwrap_or("txt").to_lowercase();
+    let tmp = std::env::temp_dir().join(format!(
+        "skiff-edit-{}-{}.{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+        ext
+    ));
+    proto
+        .download_progress(
+            p,
+            tmp.as_path(),
+            &TransferOpts::default(),
+            Box::new(|_n: u64| true),
+        )
+        .await
+        .map_err(map_transfer_err)?;
+
+    edits.0.lock().unwrap().insert(
+        path.clone(),
+        EditSession {
+            tmp: tmp.clone(),
+            size: entry.size,
+            mtime_ms: entry_mtime_ms(&entry),
+        },
+    );
+
+    let editor = std::env::var("VISUAL")
+        .or_else(|_| std::env::var("EDITOR"))
+        .unwrap_or_else(|_| {
+            if cfg!(windows) {
+                "notepad".to_string()
+            } else {
+                "vim".to_string()
+            }
+        });
+    spawn_terminal(&editor, &tmp)?;
+    Ok(tmp.to_string_lossy().to_string())
+}
+
+/// Finish (or discard) a remote edit. On finish: conflict-check the remote
+/// against the state recorded at download time, then re-upload the temp
+/// copy. The temp file is always removed.
+#[tauri::command]
+async fn finish_edit(
+    state: State<'_, Sessions>,
+    edits: State<'_, Edits>,
+    id: String,
+    path: String,
+    upload: bool,
+) -> Result<String, String> {
+    let sess = edits
+        .0
+        .lock()
+        .unwrap()
+        .remove(&path)
+        .ok_or("no edit session for this file")?;
+    if !upload {
+        let _ = std::fs::remove_file(&sess.tmp);
+        return Ok("discarded".into());
+    }
+    let proto = proto_of(&state, &id).await?;
+    let entry = proto.stat(Path::new(&path)).await.map_err(|e| e.to_string())?;
+    if entry.size != sess.size || entry_mtime_ms(&entry) != sess.mtime_ms {
+        let _ = std::fs::remove_file(&sess.tmp);
+        return Err(
+            "the remote file changed since you started editing — your edits were NOT uploaded; re-download and edit again".into(),
+        );
+    }
+    proto
+        .upload_progress(
+            Path::new(&sess.tmp),
+            Path::new(&path),
+            &TransferOpts {
+                resume: false,
+                ..Default::default()
+            },
+            Box::new(|_n: u64| true),
+        )
+        .await
+        .map_err(map_transfer_err)?;
+    let _ = std::fs::remove_file(&sess.tmp);
+    Ok("uploaded".into())
 }
 
 /// Quick-look preview payload (M3-3): classify + head-read a file without
