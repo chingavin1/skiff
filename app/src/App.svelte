@@ -8,7 +8,7 @@
   let sessions = $state([]); // full SavedSession records from the backend
   let connectOpen = $state(false);
   let connectErr = $state('');
-  let form = $state({ protocol: 'sftp', label: '', host: '' proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false });
+  let form = $state({ protocol: 'sftp', label: '', host: '', proxy: '', port: '', user: '', password: '', keyPath: '', startDir: '', localDir: '', remember: true, active: false });
   let hostKeyPrompt = $state(null); // {host, port, fp}
   let status = $state('No connection — add a server to begin.');
   let homeDir = $state('');
