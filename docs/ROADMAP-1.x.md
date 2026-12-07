@@ -201,10 +201,33 @@ completion OS notification (tauri-plugin-notification).
 - **7.1 OS integration** — shell context menus ("Copy path", "Open
   with Skiff"), `skiff://` + protocol associations, drag-out to other
   apps. Platform-specific installers carry the registration.
-- **7.2 `skiff-cli`** — headless binary reusing `skiff-core`:
-  `skiff-cli get/put/sync/ls` with session profiles (keychain-backed).
-  The differentiator FileZilla lacks; covers the old "scripting"
-  fence with a small safe surface (no arbitrary scripting).
+### 7.2 `skiff-cli` — ✅ DONE
+
+Headless binary reusing `skiff-core` (new workspace member `cli`):
+`profiles`, `ls`, `get`, `put`, `sync` with `--mode` / `--dry-run`.
+
+- Session profiles shared with the GUI: reads `sessions.json` from the
+  app config dir (`app.skiff.desktop`), plus CLI-only
+  `cli-profiles.json` beside it. Secret order: `SKIFF_PASSWORD_<ID>`
+  env var → OS keyring (service "skiff" — the same entries the GUI
+  writes) → plaintext `password` field (CLI profiles only, documented).
+- `sync` reuses the core plan engine (same rules as the GUI sync);
+  local = left, remote = right; deletes run deepest-first; directory
+  copies expand recursively; symlinks skipped; 5000-entry cap per side.
+- Live-verified against the SMB test container (guest session): ls,
+  put/get of directory trees, mirror-to-local (58 items / 5.3 MiB with
+  correct structure), dry-run plans for all three modes. One real bug
+  caught live: the remote walk must accumulate rel paths from entry
+  NAMES (Entry.path semantics differ per adapter) — fixed, noted in
+  code comments.
+- 8 unit tests (arg parsing, profile merge, secret fallback, walk).
+- Follow-ups: live delete-path verification pending (test-container
+  fixture ownership vs guest user — environment, not CLI logic; the
+  delete call is the same `Proto::remove` the GUI uses); SFTP
+  known-hosts prompt (CLI uses AcceptAny — GUI keeps the prompt
+  flow); no backup-before-overwrite in CLI sync (GUI has M5.3);
+  SFTP/FTP/WebDAV CLI paths compile + unit verified only (no live
+  servers in the build container).
 - **7.3 Customizable UI** — keymap config (shortcuts), theme tokens
   (accent colors), optional toolbar toggles.
 - **7.4 Localization** — i18n extraction (hand-rolled `$t()` or

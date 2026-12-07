@@ -97,6 +97,31 @@ Saved sessions appear as chips; reconnecting re-uses stored credentials.
   a live sparkline of aggregate transfer speed (last ~90 s). When a
   transfer completes you get an OS notification — disable it in
   Settings ("Notify when a transfer completes").
+
+## Command line (`skiff-cli`)
+
+`skiff-cli` runs transfers headlessly, reusing the same protocol core
+and the same session profiles as the GUI (config dir + OS keyring):
+
+```
+skiff-cli profiles                       # list known sessions
+skiff-cli ls my-nas /var/www             # list a remote directory
+skiff-cli get my-nas /var/www/site.tar.gz ./
+skiff-cli put my-nas ./backup /backups   # file or directory tree
+skiff-cli sync my-nas ./local /remote --mode two-way --dry-run
+```
+
+Sync modes: `two-way` (default), `mirror-to-remote` (local wins),
+`mirror-to-local` (remote wins). `--dry-run` prints the plan without
+copying or deleting anything. Local dir = left, remote = right.
+
+For headless boxes without a keyring daemon, passwords fall back to
+`SKIFF_PASSWORD_<SESSION-ID>` env vars (dots/dashes → underscores),
+then to a `password` field in `cli-profiles.json` (stored plaintext —
+prefer the env var). CLI-only profiles go in `cli-profiles.json` in
+the same config dir; sessions saved in the GUI are picked up
+automatically. Symlinks are skipped; sync caps at 5000 entries per
+side.
 - **Auto-reconnect**: if the connection drops mid-transfer, Skiff holds
   the item, re-dials the session (up to 6 attempts, cancel-aware
   pause) and resumes downloads from the partial file. Uploads restart

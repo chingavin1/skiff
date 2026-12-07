@@ -89,6 +89,12 @@ commands and listings. The transfers panel carries a live **speed
 sparkline**, and completed transfers raise an **OS notification**
 (toggleable).
 
+**`skiff-cli`** ships alongside the GUI: a headless binary reusing the
+same protocol core — `ls`, `get`, `put` and `sync` (two-way / mirror,
+with `--dry-run`) against session profiles shared with the GUI
+(config dir + OS keyring), so scripts can use the same servers without
+re-entering credentials.
+
 ## Features at a glance
 
 | | |

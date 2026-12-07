@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "core",
+    "cli",
     "spikes/sftp_probe",
     "spikes/webdav_probe",
     "spikes/ftp_probe",
