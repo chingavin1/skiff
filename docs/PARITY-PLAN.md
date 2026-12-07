@@ -280,7 +280,9 @@ throttle a transfer to 5 MB/s; verify a 2 GB download by hash.
    navigation, transfers incl. limits/verify/auto-reconnect, editing,
    settings) + docs/FAQ.md (12 questions: FTP proxy exclusion, WebDAV
    upload resume, SMB1, encodings, keychain, reconnect, sync fence,
-   verification, speed limits, edits, endpoint status, platforms).
+   verification, speed limits, edits, endpoint status, platforms)
+   + docs/GAP-ANALYSIS.md (WinSCP/FileZilla/Cyberduck comparison,
+   missing-feature list, suggested 1.x order).
 Acceptance: signed+notarized installs on all 3 OSes × 2 arches; updater
 moves 0.1 → 0.2 cleanly.
 
