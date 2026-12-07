@@ -2,25 +2,26 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-A modern, open-source dual-pane file client for **FTP/FTPS, SFTP, WebDAV and
-SMB2/3** — Windows, macOS and Linux, on x86_64 and arm64.
+A modern, open-source dual-pane file client for **FTP/FTPS, SFTP, WebDAV,
+SMB2/3 and S3** — Windows, macOS and Linux, on x86_64 and arm64.
 
 WinSCP/FileZilla ergonomics with macOS-grade looks: two panes, a transfer
 queue you can actually read, and a UI that feels at home on a Mac.
 
 ![Skiff — dual-pane file client](docs/screenshots/hero.png)
 
-> **Status: M3 complete — transfer maturity & editing. M4 (packaging,
-> trust, 1.0) in progress.** Since protocol parity: global **speed
-> limiting**, opt-in **SHA-256 verification**, **quick-look** previews
-> (text/image/PDF), **remote editing** via your `$EDITOR` with conflict
-> checks, **proxy support** (SOCKS5 / HTTP CONNECT for SFTP & WebDAV),
-> and **auto-reconnect** that resumes interrupted downloads. A
-> **settings window** and update check are in; Linux RPMs are
-> **GPG-signed** (free — key in the repo), update bundles are signed
-> with a minisign key, and builds/releases run **locally** — this
-> repo uses no GitHub Actions (no cloud-build billing). See
-> [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md),
+> **Status: the 1.x roadmap is complete** (M0–M8). Newest: **S3 object
+> storage** — hand-rolled SigV4 (no SDK), multipart uploads, resumable
+> downloads, custom endpoints + path-style addressing for
+> MinIO/Ceph/Wasabi/R2; **English + German UI**; **OS integration** —
+> `skiff://` URIs, KDE service menus, Nautilus scripts; **customizable
+> UI** — accent color, rebindable shortcuts, toolbar toggles; and
+> **skiff-cli**, a headless binary on the same protocol core. Under
+> it all: global speed limiting, SHA-256 verification, quick-look
+> previews, remote editing with conflict checks, proxies (SOCKS5 /
+> HTTP CONNECT), auto-reconnect with resume, GPG-signed Linux RPMs —
+> built **locally**; this repo uses no GitHub Actions (no cloud-build
+> billing). See [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md),
 > [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/FAQ.md](docs/FAQ.md).
 
 ## Transfers you can control
@@ -111,7 +112,7 @@ status bar — all persisted in settings.json.
 | **Editor** | Built-in remote text editor: line-number gutter, Ctrl+S save with size+mtime conflict check, dirty-guarded discard; open-with system app; `.bak` backups before overwrites (setting, default on) |
 | **Keyboard** | F2 rename · F5 copy · F6 move · F7 new folder · Ctrl+V paste · Delete · Enter open · Backspace up · Ctrl+A select all |
 | **Sessions** | Saved connections, keychain-stored passwords, reconnect-on-startup, host-key trust store |
-| **Protocols** | SFTP, FTP/FTPS, WebDAV, SMB2/3 — all live, one `Proto` trait |
+| **Protocols** | SFTP, FTP/FTPS, WebDAV, SMB2/3, S3 — all live, one `Proto` trait |
 
 ## Protocol support
 
@@ -122,6 +123,9 @@ status bar — all persisted in settings.json.
 | FTPS (explicit TLS) | ✅ stable | suppaftp TLS + certificate fingerprint prompting |
 | WebDAV | ✅ stable | reqwest + PROPFIND/Range-GET (resume on download, proxy) |
 | SMB2/3 | ✅ stable | [smb2](https://crates.io/crates/smb2) (pure Rust, NTLM; SMB1 deliberately absent) |
+| S3 | ✅ new | hand-rolled SigV4 (no SDK) — multipart uploads, Range-resume downloads, path-style for MinIO/Ceph/Wasabi/R2 |
+
+![S3 connection dialog](docs/screenshots/s3-connect.png)
 
 All protocols implement one `Proto` trait in `skiff-core` — the UI never
 talks to a protocol directly, and capabilities (resume, mkdir, symlinks…)
@@ -142,7 +146,7 @@ are reported per adapter.
 | `core/` | Protocol-agnostic engine: `Proto` trait, capabilities, transfer I/O, adapters |
 | `app/` | Tauri 2 + Svelte desktop shell (commands, sessions, keychain) |
 | `spikes/` | M0 validation probes — each spike is a runnable binary or script |
-| `docs/` | [PARITY-PLAN.md](docs/PARITY-PLAN.md) (1.0 roadmap/status), [ROADMAP-1.x.md](docs/ROADMAP-1.x.md) (post-1.0 plan), [GAP-ANALYSIS.md](docs/GAP-ANALYSIS.md) (vs WinSCP/FileZilla/Cyberduck), [USER-GUIDE.md](docs/USER-GUIDE.md), [FAQ.md](docs/FAQ.md), [SIGNING.md](docs/SIGNING.md), [UPDATER.md](docs/UPDATER.md), GPG public key, screenshots |
+| `docs/` | [PARITY-PLAN.md](docs/PARITY-PLAN.md) (scope fence & parity status), [ROADMAP-1.x.md](docs/ROADMAP-1.x.md) (1.x roadmap — complete), [GAP-ANALYSIS.md](docs/GAP-ANALYSIS.md) (vs WinSCP/FileZilla/Cyberduck), [USER-GUIDE.md](docs/USER-GUIDE.md), [FAQ.md](docs/FAQ.md), [SIGNING.md](docs/SIGNING.md), [UPDATER.md](docs/UPDATER.md), GPG public key, screenshots |
 | `scripts/` | Build & QA tooling: `build-appimage.sh` (container recipe), `shots.mjs` (mock-UI screenshot driver) |
 
 ## Building & releases
@@ -172,10 +176,11 @@ nsis + signature-checked update bundles) is archived at
 [docs/workflows/](docs/workflows/) — inert there, ready to restore if
 self-hosted runners are ever used.
 
-### Not in 1.0 (by design)
+### Beyond 1.x (by design)
 
-Two-way sync, VFS/mount, scripting engine, tunnel manager, plugin API.
-See [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md) for the full scope fence.
+VFS/mount, scripting engine, generic tunnel manager, plugin API. Two-way
+sync **is** in (newer-file-wins, never deletes). See
+[docs/PARITY-PLAN.md](docs/PARITY-PLAN.md) for the full scope fence.
 
 ## License
 
