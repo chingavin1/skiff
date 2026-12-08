@@ -1,5 +1,7 @@
 # Skiff
 
+<img src="branding/png/icon-128.png" width="96" alt="Skiff logo" />
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
 A modern, open-source dual-pane file client for **FTP/FTPS, SFTP, WebDAV,
