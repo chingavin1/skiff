@@ -13,7 +13,7 @@ queue you can actually read, and a UI that feels at home on a Mac.
 > **Status: the 1.x roadmap is complete** (M0–M8). Newest: **S3 object
 > storage** — hand-rolled SigV4 (no SDK), multipart uploads, resumable
 > downloads, custom endpoints + path-style addressing for
-> MinIO/Ceph/Wasabi/R2; **English + German UI**; **OS integration** —
+> MinIO/Ceph/Wasabi/R2; **UI in 59 languages**; **OS integration** —
 > `skiff://` URIs, KDE service menus, Nautilus scripts; **customizable
 > UI** — accent color, rebindable shortcuts, toolbar toggles; and
 > **skiff-cli**, a headless binary on the same protocol core. Under
@@ -98,8 +98,11 @@ re-entering credentials.
 
 **Customizable UI**: accent color (picker + presets, applied via the
 `--accent` token), rebindable keyboard shortcuts (record-then-press,
-per-action reset) and toolbar toggles for the Synchronize button and
-status bar — all persisted in settings.json.
+per-action reset), toolbar toggles for the Synchronize button and
+status bar, and a **59-language UI** — the Settings picker lists every
+language in its native script (English, Deutsch, Français, 日本語,
+中文, العربية, …), the choice persists in settings.json, and missing
+strings fall back to English gracefully.
 
 ## Features at a glance
 
@@ -113,6 +116,7 @@ status bar — all persisted in settings.json.
 | **Keyboard** | F2 rename · F5 copy · F6 move · F7 new folder · Ctrl+V paste · Delete · Enter open · Backspace up · Ctrl+A select all |
 | **Sessions** | Saved connections, keychain-stored passwords, reconnect-on-startup, host-key trust store |
 | **Protocols** | SFTP, FTP/FTPS, WebDAV, SMB2/3, S3 — all live, one `Proto` trait |
+| **Languages** | 59 UI translations, native-script picker, per-install persistence; English baseline with graceful fallback |
 
 ## Protocol support
 
