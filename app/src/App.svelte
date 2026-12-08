@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import DirTree from './lib/DirTree.svelte';
-  import { TABLES } from './i18n';
+  import { TABLES, LANGUAGES } from './i18n';
 
   // M7.4 i18n: reactive locale + tr() (falls back to English, then key).
   let locale = $state('en');
@@ -2235,8 +2235,9 @@
     <div class="modal" onclick={(e) => e.stopPropagation()}>
       <h2>{tr('settings')}</h2>
       <label>{tr('language')}<select bind:value={settings.language} onchange={() => (locale = settings.language || 'en')}>
-          <option value="en">{tr('english')}</option>
-          <option value="de">{tr('deutsch')}</option>
+          {#each LANGUAGES as lang (lang.code)}
+            <option value={lang.code}>{lang.endonym}</option>
+          {/each}
         </select>
       </label>
       <label>{tr('editor_command_overrides_editor')}<input type="text" bind:value={settings.editor} placeholder="code --wait" />
