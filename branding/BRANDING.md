@@ -24,6 +24,7 @@ across servers. The mark makes the metaphor literal but geometric:
 | `lockup-white.svg` | Horizontal lockup, white (mark + wordmark) | Dark headers, docs hero, splash |
 | `lockup-navy.svg` | Horizontal lockup, navy | Light headers, docs, invoices |
 | `png/icon-*.png` | Rendered icon sizes 16→1024 | Docs, README, store listings |
+| `png/mark-*.png` | Transparent-background renders of all three marks, 16→1024 (`mark-`, `mark-white-`, `mark-navy-`) | Anywhere without the squircle: dark/light UI, docs, overlays |
 | `png/brand-sheet.png` | One-page visual summary | Review / reference |
 
 `app/src-tauri/icons/` is **generated** from `png/icon-1024.png` — never
@@ -76,6 +77,12 @@ magick branding/icon-source.svg -resize 1024x1024 PNG32:branding/png/icon-1024.p
 # full platform icon set (icns, ico, pngs, android, ios) — from the container
 podman exec -w /work/app skiff-dev \
   npx tauri icon --output src-tauri/icons /work/branding/png/icon-1024.png
+
+# transparent mark PNGs — `-background none` is REQUIRED: ImageMagick otherwise
+# bakes an opaque white canvas under SVGs that have no background rect (the
+# squircle master hides this; the bare marks do not). Verify a render with
+# `magick png/mark-512.png -alpha extract -format '%[min]' info:` → 0.
+magick -background none branding/mark.svg -resize 512x512 PNG32:branding/png/mark-512.png
 ```
 
 The squircle corner radius is 230/1024 (≈22.5%, the platform-standard
