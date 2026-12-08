@@ -177,9 +177,10 @@ Each session can carry its own mask instead: the connect dialog's
 "File masks (this session)" field wins over the global setting for
 that session's listings and walks.
 
-**Language**: Settings → Language switches the whole UI between
-English and Deutsch — applied immediately and remembered across
-restarts. Anything not translated yet falls back to English.
+**Language**: Settings → Language switches the whole UI to any of 59
+languages — the picker lists each in its native script, applies
+immediately and is remembered across restarts. Anything not translated
+yet falls back to English.
 
 ## Opening Skiff from the system (`skiff://`)
 
