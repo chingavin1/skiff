@@ -47,7 +47,8 @@ body {
 .light.c { background: #ff5f57; }
 .light.m { background: #febc2e; }
 .light.z { background: #28c840; }
-.title { flex: 1; text-align: center; font-weight: 600; font-size: 12.5px; color: var(--text-2); }
+.title { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 600; font-size: 12.5px; color: var(--text-2); }
+.title-logo { width: 20px; height: 20px; flex: none; display: block; }
 
 /* ---- body ---- */
 .body { flex: 1; display: flex; min-height: 0; }

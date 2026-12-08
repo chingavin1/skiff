@@ -1806,7 +1806,28 @@
 
 <div class="window">
   <div class="titlebar" data-tauri-drag-region>
-    <span class="title" data-tauri-drag-region>Skiff{tab.sessionId ? ` — ${tab.label}` : ''}</span>
+    <span class="title" data-tauri-drag-region>
+      <svg class="title-logo" viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="tb-sea" x1="0" y1="0" x2="0.28" y2="1">
+            <stop offset="0" stop-color="#0E2A52"/>
+            <stop offset="0.55" stop-color="#0D3E80"/>
+            <stop offset="1" stop-color="#12509E"/>
+          </linearGradient>
+          <radialGradient id="tb-glow" cx="0.5" cy="0.36" r="0.6">
+            <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.09"/>
+            <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="1024" height="1024" rx="230" ry="230" fill="url(#tb-sea)"/>
+        <rect width="1024" height="1024" rx="230" ry="230" fill="url(#tb-glow)"/>
+        <path d="M 544 224 L 544 668 L 756 668 Q 688 420 544 224 Z" fill="#F7FAFF"/>
+        <path d="M 472 344 L 472 668 L 268 668 Q 340 492 472 344 Z" fill="#F7FAFF"/>
+        <path d="M 262 668 L 762 668 Q 780 668 774 685 L 706 779 Q 694 796 672 796 L 352 796 Q 330 796 318 779 L 250 685 Q 244 668 262 668 Z" fill="#F7FAFF"/>
+        <path d="M 216 864 Q 290 830 364 864 T 512 864 T 660 864 T 808 864" fill="none" stroke="#63B4FF" stroke-width="40" stroke-linecap="round"/>
+      </svg>
+      Skiff{tab.sessionId ? ` — ${tab.label}` : ''}
+    </span>
     <button class="tbtn" title={tr('transfer_log')} onclick={() => (logOpen = !logOpen)}>📋</button>
     <button class="tbtn" title={tr('transfers')} onclick={() => (queueOpen = !queueOpen)}>⇅</button>
   </div>
